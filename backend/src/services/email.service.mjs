@@ -10,6 +10,9 @@ function getSmtpTransporter() {
       host: env.SMTP_HOST || 'smtp.gmail.com',
       port: env.SMTP_PORT || 465,
       secure: (env.SMTP_PORT || 465) === 465,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
       auth: {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
@@ -25,6 +28,14 @@ function getFromAddress() {
   return 'NORTE BOUND <no-reply@nortebound.ph>';
 }
 
+function parseSender(rawFrom) {
+  const match = String(rawFrom).match(/^(.*)<([^>]+)>$/);
+  if (match) {
+    return { name: match[1].trim() || 'NORTE BOUND', email: match[2].trim() };
+  }
+  return { name: 'NORTE BOUND', email: String(rawFrom).trim() };
+}
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -34,16 +45,29 @@ function escapeHtml(value) {
 }
 
 async function sendEmail({ to, subject, text, html, devPreview }) {
-  const transporter = getSmtpTransporter();
-  if (transporter) {
-    await transporter.sendMail({
-      from: getFromAddress(),
-      to,
-      subject,
-      text,
-      html,
+  if (env.BREVO_API_KEY) {
+    const sender = parseSender(getFromAddress());
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': env.BREVO_API_KEY,
+        accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(10000),
     });
-    return { provider: 'smtp' };
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw new Error(`Brevo email delivery failed (${res.status}): ${errBody}`);
+    }
+    return { provider: 'brevo' };
   }
 
   if (env.RESEND_API_KEY) {
@@ -64,9 +88,21 @@ async function sendEmail({ to, subject, text, html, devPreview }) {
     });
     if (!res.ok) {
       const errBody = await res.text();
-      throw new Error(`Email delivery failed (${res.status}): ${errBody}`);
+      throw new Error(`Resend email delivery failed (${res.status}): ${errBody}`);
     }
     return { provider: 'resend' };
+  }
+
+  const transporter = getSmtpTransporter();
+  if (transporter) {
+    await transporter.sendMail({
+      from: getFromAddress(),
+      to,
+      subject,
+      text,
+      html,
+    });
+    return { provider: 'smtp' };
   }
 
   if (env.NODE_ENV !== 'production') {
@@ -75,7 +111,7 @@ async function sendEmail({ to, subject, text, html, devPreview }) {
   }
 
   const err = new Error(
-    'Email delivery is not configured on the server. Set SMTP_USER and SMTP_PASS (or RESEND_API_KEY).',
+    'Email delivery is not configured on the server. Set BREVO_API_KEY (recommended on Render), RESEND_API_KEY, or SMTP credentials.',
   );
   err.statusCode = 503;
   err.code = 'EMAIL_NOT_CONFIGURED';
