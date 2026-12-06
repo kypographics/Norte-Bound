@@ -25,6 +25,7 @@ class ItineraryMapScreen extends ConsumerStatefulWidget {
 }
 
 class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
+  final MapController _mapController = MapController();
   int _selectedDayIndex = 0;
   List<LatLng> _routePoints = const [];
   bool _loadingRoute = false;
@@ -39,13 +40,105 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   StreamSubscription<Position>? _gpsSub;
   Position? _livePosition;
   bool _gpsListening = false;
+  bool _followUser = true;
+  int? _lastAutoAdvancedStopId;
 
   @override
   void dispose() {
     _routeCancelToken?.cancel('disposed');
     _activeLegCancelToken?.cancel('disposed');
     _gpsSub?.cancel();
+    _mapController.dispose();
     super.dispose();
+  }
+
+  void _moveCameraTo(LatLng target, {double? minZoom}) {
+    try {
+      final currentZoom = _mapController.camera.zoom;
+      final nextZoom = minZoom != null
+          ? math.max(currentZoom, minZoom)
+          : currentZoom;
+      _mapController.move(target, nextZoom);
+    } catch (_) {
+      // Map controller may not be attached yet (e.g. first build or widget test)
+    }
+  }
+
+  void _handleLivePosition(Position pos) {
+    if (!mounted) return;
+    if (pos.latitude < 4.5 ||
+        pos.latitude > 21.5 ||
+        pos.longitude < 116.0 ||
+        pos.longitude > 127.0) {
+      return;
+    }
+
+    setState(() => _livePosition = pos);
+
+    if (_followUser) {
+      _moveCameraTo(LatLng(pos.latitude, pos.longitude), minZoom: 14.5);
+    }
+
+    _checkAutoArrival(pos);
+  }
+
+  void _checkAutoArrival(Position pos) {
+    final plannerState = ref.read(plannerProvider);
+    final itinerary = plannerState.itinerary;
+    if (!plannerState.isNavigating || itinerary == null || itinerary.days.isEmpty) {
+      return;
+    }
+
+    final dayIdx = plannerState.activeNavDayIndex.clamp(
+      0,
+      itinerary.days.length - 1,
+    );
+    final stops = itinerary.days[dayIdx].stops;
+    if (stops.isEmpty) return;
+
+    final stopIdx = plannerState.activeNavStopIndex.clamp(0, stops.length - 1);
+    final currentStop = stops[stopIdx];
+    final stopLat = currentStop.latitude;
+    final stopLon = currentStop.longitude;
+    if (stopLat == null || stopLon == null) return;
+
+    final distKm = haversineDistanceKm(
+      pos.latitude,
+      pos.longitude,
+      stopLat,
+      stopLon,
+    );
+
+    if (distKm <= 0.15 && _lastAutoAdvancedStopId != currentStop.destinationId) {
+      _lastAutoAdvancedStopId = currentStop.destinationId;
+      HapticFeedback.mediumImpact();
+
+      final hasMore =
+          stopIdx + 1 < stops.length || dayIdx + 1 < itinerary.days.length;
+      final nextName = stopIdx + 1 < stops.length
+          ? stops[stopIdx + 1].name
+          : (dayIdx + 1 < itinerary.days.length &&
+                  itinerary.days[dayIdx + 1].stops.isNotEmpty)
+              ? itinerary.days[dayIdx + 1].stops.first.name
+              : null;
+
+      ref.read(plannerProvider.notifier).advanceRouteStop();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                hasMore && nextName != null
+                    ? 'Arrived at ${currentStop.name}! Next stop: $nextName'
+                    : 'Arrived at ${currentStop.name} — route complete!',
+              ),
+              backgroundColor: AppColors.deepForest,
+            ),
+          );
+      }
+    }
   }
 
   void _syncGpsStream(bool active) {
@@ -54,36 +147,52 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
         _gpsSub?.cancel();
         _gpsSub = null;
         _gpsListening = false;
+        _lastAutoAdvancedStopId = null;
       }
       return;
     }
     if (_gpsListening) return;
     _gpsListening = true;
+    _followUser = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !_gpsListening) return;
       try {
         final enabled = await Geolocator.isLocationServiceEnabled();
         if (!enabled || !mounted) return;
-        final perm = await Geolocator.checkPermission();
+        var perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.denied) {
+          perm = await Geolocator.requestPermission();
+        }
         if (perm == LocationPermission.denied ||
-            perm == LocationPermission.deniedForever) {
+            perm == LocationPermission.deniedForever ||
+            !mounted) {
           return;
         }
+
+        final lastKnown = await Geolocator.getLastKnownPosition();
+        if (lastKnown != null && mounted && _gpsListening) {
+          _handleLivePosition(lastKnown);
+        }
+
         _gpsSub =
             Geolocator.getPositionStream(
               locationSettings: const LocationSettings(
                 accuracy: LocationAccuracy.high,
-                distanceFilter: 15,
+                distanceFilter: 10,
               ),
-            ).listen((pos) {
-              if (mounted &&
-                  pos.latitude >= 4.5 &&
-                  pos.latitude <= 21.5 &&
-                  pos.longitude >= 116.0 &&
-                  pos.longitude <= 127.0) {
-                setState(() => _livePosition = pos);
-              }
-            }, onError: (_) {});
+            ).listen(_handleLivePosition, onError: (_) {});
+
+        try {
+          final current = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 6),
+            ),
+          );
+          if (mounted && _gpsListening) {
+            _handleLivePosition(current);
+          }
+        } catch (_) {}
       } catch (_) {}
     });
   }
@@ -503,9 +612,15 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
       body: Stack(
         children: [
           FlutterMap(
+            mapController: _mapController,
             options: MapOptions(
               initialCenter: initialCenter,
               initialZoom: isNavigating ? 11.4 : 10.6,
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture && _followUser && mounted) {
+                  setState(() => _followUser = false);
+                }
+              },
             ),
             children: [
               TileLayer(
@@ -796,6 +911,48 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                     ),
                   ],
                 ),
+              ),
+            ),
+          if (isNavigating)
+            Positioned(
+              right: 14,
+              bottom: MediaQuery.sizeOf(context).height * 0.27,
+              child: FilledButton.icon(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  setState(() => _followUser = true);
+                  final target = _livePosition != null
+                      ? LatLng(
+                          _livePosition!.latitude,
+                          _livePosition!.longitude,
+                        )
+                      : (activeFrom ?? initialCenter);
+                  _moveCameraTo(target, minZoom: 14.5);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: _followUser
+                      ? AppColors.deepForest
+                      : AppColors.ivorySand,
+                  foregroundColor: _followUser
+                      ? AppColors.ivorySand
+                      : AppColors.deepForest,
+                  side: const BorderSide(
+                    color: AppColors.hairline,
+                    width: 0.5,
+                  ),
+                  elevation: 2,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+                icon: Icon(
+                  _followUser
+                      ? CupertinoIcons.location_fill
+                      : CupertinoIcons.location,
+                  size: 15,
+                ),
+                label: Text(_followUser ? 'Following' : 'Recenter'),
               ),
             ),
           DraggableScrollableSheet(

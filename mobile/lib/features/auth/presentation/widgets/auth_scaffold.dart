@@ -201,17 +201,13 @@ class _BrandLockup extends StatelessWidget {
           ),
           const SizedBox(width: 12),
         ],
-        Container(
-          width: 48,
-          height: 48,
-          decoration: const BoxDecoration(
-            color: AppColors.deepForest,
-            borderRadius: BorderRadius.all(Radius.circular(16)),
-          ),
-          child: const Icon(
-            CupertinoIcons.compass,
-            color: AppColors.ivorySand,
-            size: 26,
+        ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
+          child: Image.asset(
+            'assets/images/norte_bound_logo.jpg',
+            width: 48,
+            height: 48,
+            fit: BoxFit.cover,
           ),
         ),
         const SizedBox(width: 12),

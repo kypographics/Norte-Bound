@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_config.dart';
@@ -25,17 +24,13 @@ class SplashScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 76,
-                  height: 76,
-                  decoration: const BoxDecoration(
-                    color: AppColors.deepForest,
-                    borderRadius: BorderRadius.all(Radius.circular(24)),
-                  ),
-                  child: const Icon(
-                    CupertinoIcons.compass,
-                    color: AppColors.ivorySand,
-                    size: 40,
+                ClipRRect(
+                  borderRadius: const BorderRadius.all(Radius.circular(24)),
+                  child: Image.asset(
+                    'assets/images/norte_bound_logo.jpg',
+                    width: 88,
+                    height: 88,
+                    fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(height: 24),
