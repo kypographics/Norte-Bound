@@ -96,6 +96,40 @@ class AuthNotifier extends AsyncNotifier<User?> {
     return session.user;
   }
 
+  Future<String> requestRegistrationOtp({
+    required String fullName,
+    required String email,
+    required String password,
+  }) {
+    return _repository.requestRegistrationOtp(
+      fullName: fullName,
+      email: email,
+      password: password,
+    );
+  }
+
+  Future<User> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final session = await _repository.verifyRegistrationOtp(
+      email: email,
+      otp: otp,
+    );
+
+    await _tokenStore.saveSession(
+      accessToken: session.token,
+      role: session.user.role.apiValue,
+    );
+
+    state = AsyncData(session.user);
+    return session.user;
+  }
+
+  Future<String> requestPasswordReset({required String email}) {
+    return _repository.requestPasswordReset(email);
+  }
+
   Future<User> updateProfile({
     String? fullName,
     TravelPreferences? travelPreferences,

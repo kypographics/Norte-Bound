@@ -73,3 +73,34 @@ export const changePasswordSchema = z.object({
     .max(72, 'Your current password is too long.'),
   newPassword: passwordSchema,
 });
+
+export const requestRegisterOtpSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+  full_name: z
+    .string()
+    .trim()
+    .min(2, 'Full name must be at least 2 characters.')
+    .max(150, 'Full name must be at most 150 characters.'),
+});
+
+export const verifyRegisterOtpSchema = z.object({
+  email: emailSchema,
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: emailSchema,
+});
+
+export const resetPasswordSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(32, 'Invalid or expired reset link.')
+    .max(128, 'Invalid or expired reset link.'),
+  newPassword: passwordSchema,
+});

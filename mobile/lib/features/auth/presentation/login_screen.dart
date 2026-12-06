@@ -81,6 +81,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _openForgotPasswordSheet() async {
+    FocusScope.of(context).unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.ivorySand,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (context) => _ForgotPasswordSheet(
+        initialEmail: _emailController.text.trim(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
@@ -147,11 +162,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _isSubmitting ? null : _openForgotPasswordSheet,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.deepForest,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Forgot password?',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                ),
+              ),
               if (_errorMessage != null) ...[
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
                 AuthErrorBanner(message: _errorMessage!),
               ],
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               PrimaryButton(
                 label: 'Sign In',
                 icon: CupertinoIcons.arrow_right,
@@ -160,6 +195,158 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 onPressed: _submit,
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ForgotPasswordSheet extends ConsumerStatefulWidget {
+  const _ForgotPasswordSheet({required this.initialEmail});
+
+  final String initialEmail;
+
+  @override
+  ConsumerState<_ForgotPasswordSheet> createState() =>
+      _ForgotPasswordSheetState();
+}
+
+class _ForgotPasswordSheetState extends ConsumerState<_ForgotPasswordSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController;
+  bool _submitting = false;
+  String? _error;
+  String? _successMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendResetLink() async {
+    FocusScope.of(context).unfocus();
+    if (_submitting || !(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      final msg = await ref
+          .read(authNotifierProvider.notifier)
+          .requestPasswordReset(
+            email: _emailController.text.trim().toLowerCase(),
+          );
+      if (mounted) {
+        setState(() => _successMessage = msg);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'Unable to send reset email right now. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Reset your password', style: textTheme.titleLarge),
+                const SizedBox(height: 6),
+                Text(
+                  'Enter your registered email and we will send a verification link to set a new password.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.mutedForest,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (_successMessage != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: ShapeDecoration(
+                      color: AppColors.skyBlueWash,
+                      shape: const ContinuousRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(18)),
+                      ),
+                    ),
+                    child: Text(
+                      '$_successMessage\n\nOpen the link in your email to choose a new password, then return here to sign in.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.deepForest,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  PrimaryButton(
+                    label: 'Back to Sign In',
+                    expanded: true,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ] else ...[
+                  AuthTextField(
+                    controller: _emailController,
+                    label: 'Email address',
+                    hintText: 'you@example.com',
+                    icon: CupertinoIcons.mail,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.done,
+                    validator: AuthValidators.email,
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onFieldSubmitted: (_) => _sendResetLink(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    AuthErrorBanner(message: _error!),
+                  ],
+                  const SizedBox(height: 20),
+                  PrimaryButton(
+                    label: 'Send Reset Link',
+                    icon: CupertinoIcons.mail,
+                    expanded: true,
+                    isLoading: _submitting,
+                    onPressed: _sendResetLink,
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

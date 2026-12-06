@@ -30,6 +30,13 @@ const envSchema = z.object({
     .trim()
     .min(1, 'ADMIN_INVITE_CODE is required'),
   GEMINI_API_KEY: z.string().optional(),
+  SMTP_HOST: z.string().trim().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASS: z.string().trim().optional(),
+  EMAIL_FROM: z.string().trim().optional(),
+  RESEND_API_KEY: z.string().trim().optional(),
+  PUBLIC_BASE_URL: z.string().trim().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

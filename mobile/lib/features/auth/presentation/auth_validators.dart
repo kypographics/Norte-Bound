@@ -61,6 +61,17 @@ abstract final class AuthValidators {
     return null;
   }
 
+  static String? otp(String? value) {
+    final code = value?.trim() ?? '';
+    if (code.isEmpty) {
+      return 'Enter the 6-digit verification code.';
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      return 'Code must be exactly 6 digits.';
+    }
+    return null;
+  }
+
   static String? _validateFullName(String? value, {required int maxLength}) {
     final fullName = value?.trim() ?? '';
 

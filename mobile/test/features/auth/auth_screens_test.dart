@@ -20,34 +20,44 @@ Future<void> _tapButton(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('login validates required credentials', (tester) async {
+  testWidgets('login validates credentials and opens forgot password sheet', (
+    tester,
+  ) async {
     await tester.pumpWidget(_wrap(const LoginScreen()));
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
 
     await _tapButton(tester, 'Sign In');
 
     expect(find.text('Enter your email address.'), findsOneWidget);
     expect(find.text('Enter your password.'), findsOneWidget);
-  });
 
-  testWidgets('registration validates fields and exposes role choices', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap(const RegisterScreen()));
+    await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Create your account.'), findsOneWidget);
-    expect(find.text('Traveler'), findsOneWidget);
-    expect(find.text('Curator'), findsOneWidget);
-
-    await _tapButton(tester, 'Create Account');
-
-    expect(find.text('Enter your full name.'), findsOneWidget);
-    expect(find.text('Enter your email address.'), findsOneWidget);
-    expect(find.text('Create a password.'), findsOneWidget);
+    expect(find.text('Reset your password'), findsOneWidget);
+    expect(find.text('Send Reset Link'), findsOneWidget);
   });
+
+  testWidgets(
+    'registration is traveler-only without curator option and validates fields',
+    (tester) async {
+      await tester.pumpWidget(_wrap(const RegisterScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create your account.'), findsOneWidget);
+      expect(find.text('Curator'), findsNothing);
+      expect(find.text('I am joining as'), findsNothing);
+
+      await _tapButton(tester, 'Send Verification Code');
+
+      expect(find.text('Enter your full name.'), findsOneWidget);
+      expect(find.text('Enter your email address.'), findsOneWidget);
+      expect(find.text('Create a password.'), findsOneWidget);
+    },
+  );
 
   testWidgets('registration rejects malformed input', (tester) async {
     await tester.pumpWidget(_wrap(const RegisterScreen()));
@@ -57,32 +67,10 @@ void main() {
     await tester.enterText(fields.at(0), 'A');
     await tester.enterText(fields.at(1), 'not-an-email');
     await tester.enterText(fields.at(2), 'short');
-    await _tapButton(tester, 'Create Account');
+    await _tapButton(tester, 'Send Verification Code');
 
     expect(find.text('Use at least 2 characters.'), findsOneWidget);
     expect(find.text('Enter a valid email address.'), findsOneWidget);
     expect(find.text('Use at least 8 characters.'), findsOneWidget);
-  });
-
-  testWidgets('curator registration requires an invite code', (tester) async {
-    await tester.pumpWidget(_wrap(const RegisterScreen()));
-    await tester.pumpAndSettle();
-
-    final curator = find.text('Curator');
-    await tester.ensureVisible(curator);
-    await tester.pumpAndSettle();
-    await tester.tap(curator);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Curator invite code'), findsOneWidget);
-    expect(find.text('Enter curator invite code'), findsOneWidget);
-
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Maria Santos');
-    await tester.enterText(fields.at(1), 'maria@example.com');
-    await tester.enterText(fields.at(2), 'longenough1');
-    await _tapButton(tester, 'Create Account');
-
-    expect(find.text('Enter the curator invite code.'), findsOneWidget);
   });
 }

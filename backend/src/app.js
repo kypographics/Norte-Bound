@@ -15,6 +15,7 @@ import { errorHandler, notFoundHandler } from './middlewares/errorHandler.mjs';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const adminWebDir = path.resolve(currentDir, '../../admin-web');
+const resetPasswordPage = path.resolve(currentDir, './views/reset-password.html');
 
 const app = express();
 
@@ -26,6 +27,9 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 app.use('/admin', express.static(adminWebDir));
+app.get('/reset-password', (req, res) => {
+  res.sendFile(resetPasswordPage);
+});
 app.use('/api/v1', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/destinations', destinationRoutes);

@@ -2,7 +2,10 @@ abstract final class ApiEndpoints {
   static const health = '/health';
 
   static const register = '/auth/register';
+  static const registerRequestOtp = '/auth/register/request-otp';
+  static const registerVerifyOtp = '/auth/register/verify-otp';
   static const login = '/auth/login';
+  static const forgotPassword = '/auth/forgot-password';
   static const me = '/auth/me';
   static const profile = '/auth/profile';
   static const password = '/auth/password';

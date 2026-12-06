@@ -47,6 +47,56 @@ class AuthRepository {
     return _parseSession(response.data);
   }
 
+  Future<String> requestRegistrationOtp({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    final response = await _request(
+      () => _dio.post<Map<String, dynamic>>(
+        ApiEndpoints.registerRequestOtp,
+        data: {
+          'full_name': fullName,
+          'email': email,
+          'password': password,
+        },
+      ),
+    );
+
+    final message = response.data?['message'];
+    return message is String && message.isNotEmpty
+        ? message
+        : 'A 6-digit verification code has been sent to your email.';
+  }
+
+  Future<AuthSession> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final response = await _request(
+      () => _dio.post<Map<String, dynamic>>(
+        ApiEndpoints.registerVerifyOtp,
+        data: {'email': email, 'otp': otp},
+      ),
+    );
+
+    return _parseSession(response.data);
+  }
+
+  Future<String> requestPasswordReset(String email) async {
+    final response = await _request(
+      () => _dio.post<Map<String, dynamic>>(
+        ApiEndpoints.forgotPassword,
+        data: {'email': email},
+      ),
+    );
+
+    final message = response.data?['message'];
+    return message is String && message.isNotEmpty
+        ? message
+        : 'If an account exists for that email, a password reset link has been sent.';
+  }
+
   Future<User> getMe(String token) async {
     final response = await _request(
       () => _dio.get<Map<String, dynamic>>(
