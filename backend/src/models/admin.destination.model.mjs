@@ -1,4 +1,5 @@
 import { getDbPool, query } from '../config/db.mjs';
+import { getManilaDateString } from '../utils/manila.time.mjs';
 
 const UPDATABLE_COLUMNS = [
   'name',
@@ -20,16 +21,8 @@ const UPDATABLE_COLUMNS = [
   'source_type',
 ];
 
-function today() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 function verificationDate(status) {
-  return status === 'verified' ? today() : null;
+  return status === 'verified' ? getManilaDateString() : null;
 }
 
 function normalizeColumnValue(column, value) {

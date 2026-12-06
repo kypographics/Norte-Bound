@@ -5,6 +5,7 @@ import {
   updateVerificationStatus as updateVerificationStatusRecord,
 } from '../models/admin.destination.model.mjs';
 import { getDestinationBySlug } from '../models/destination.model.mjs';
+import { invalidateCatalogCache } from '../services/recommendation.service.mjs';
 import { toDestinationDetail } from '../utils/destination.mapper.mjs';
 
 function parseDestinationId(rawValue) {
@@ -38,8 +39,8 @@ function sendNotFound(res) {
   });
 }
 
-function handleCurationError(error, res, next) {
-  if (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) {
+function handleCurationError(error, res, next, { isDelete = false } = {}) {
+  if (error.code === '23505' || error.code === 'ER_DUP_ENTRY' || error.errno === 1062) {
     return res.status(409).json({
       success: false,
       error: {
@@ -50,7 +51,22 @@ function handleCurationError(error, res, next) {
   }
 
   if (
-    error.code === 'ER_NO_REFERENCED_ROW_2'
+    (error.code === '23503' && isDelete)
+    || error.code === 'ER_ROW_IS_REFERENCED_2'
+    || error.errno === 1451
+  ) {
+    return res.status(409).json({
+      success: false,
+      error: {
+        code: 'DESTINATION_IN_USE',
+        message: 'This destination is referenced by existing itineraries and cannot be deleted.',
+      },
+    });
+  }
+
+  if (
+    error.code === '23503'
+    || error.code === 'ER_NO_REFERENCED_ROW_2'
     || error.code === 'ER_NO_REFERENCED_ROW'
     || error.errno === 1452
   ) {
@@ -59,16 +75,6 @@ function handleCurationError(error, res, next) {
       error: {
         code: 'INVALID_REFERENCE',
         message: 'One or more referenced LGUs, categories, or tags do not exist.',
-      },
-    });
-  }
-
-  if (error.code === 'ER_ROW_IS_REFERENCED_2' || error.errno === 1451) {
-    return res.status(409).json({
-      success: false,
-      error: {
-        code: 'DESTINATION_IN_USE',
-        message: 'This destination is referenced by existing itineraries and cannot be deleted.',
       },
     });
   }
@@ -93,6 +99,7 @@ async function fetchDestinationDetail(slug) {
 export async function createDestination(req, res, next) {
   try {
     const destinationId = await createDestinationRecord(req.body);
+    invalidateCatalogCache();
     const created = await fetchDestinationDetail(req.body.slug);
 
     return res.status(201).json({
@@ -119,6 +126,7 @@ export async function updateDestination(req, res, next) {
       return sendNotFound(res);
     }
 
+    invalidateCatalogCache();
     const updated = await fetchDestinationDetail(slug);
 
     return res.status(200).json({
@@ -149,6 +157,7 @@ export async function updateStatus(req, res, next) {
       return sendNotFound(res);
     }
 
+    invalidateCatalogCache();
     const destination = await fetchDestinationDetail(updated.slug);
 
     return res.status(200).json({
@@ -175,11 +184,12 @@ export async function removeDestination(req, res, next) {
       return sendNotFound(res);
     }
 
+    invalidateCatalogCache();
     return res.status(200).json({
       success: true,
       message: 'Destination deleted successfully.',
     });
   } catch (error) {
-    return handleCurationError(error, res, next);
+    return handleCurationError(error, res, next, { isDelete: true });
   }
 }

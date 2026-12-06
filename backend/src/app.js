@@ -18,6 +18,7 @@ const adminWebDir = path.resolve(currentDir, '../../admin-web');
 
 const app = express();
 
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors());

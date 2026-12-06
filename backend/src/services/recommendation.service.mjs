@@ -1,6 +1,7 @@
 import { query } from '../config/db.mjs';
 import { formatTime, toBoolean, toNumber } from '../utils/destination.mapper.mjs';
 import { estimateTravelLeg, haversineKm, toMinutes } from '../utils/geo.matrix.mjs';
+import { getManilaDayOfWeek } from '../utils/manila.time.mjs';
 
 const PHILIPPINE_ORIGINS = {
   manila: { name: 'Metro Manila', latitude: 14.5995, longitude: 120.9842, entryGatewayLgu: 'badoc' },
@@ -85,10 +86,20 @@ const WEIGHTS = {
   dispersal: 0.14,
 };
 
-export async function loadVerifiedCatalog(dayOfWeek) {
-  const targetDay = Number.isInteger(dayOfWeek) ? dayOfWeek : new Date().getDay();
+const CATALOG_CACHE_TTL_MS = 60_000;
+let catalogCache = null;
 
-  const [destRows, lguRows, hourRows, tagRows] = await Promise.all([
+export function invalidateCatalogCache() {
+  catalogCache = null;
+}
+
+async function fetchRawCatalogRows() {
+  const now = Date.now();
+  if (catalogCache && catalogCache.expiresAt > now) {
+    return catalogCache.rows;
+  }
+
+  const rows = await Promise.all([
     query(`
       SELECT
         d.id,
@@ -139,6 +150,15 @@ export async function loadVerifiedCatalog(dayOfWeek) {
       INNER JOIN interest_tags it ON it.tag_slug = dt.tag_slug
     `),
   ]);
+
+  catalogCache = { rows, expiresAt: now + CATALOG_CACHE_TTL_MS };
+  return rows;
+}
+
+export async function loadVerifiedCatalog(dayOfWeek) {
+  const targetDay = Number.isInteger(dayOfWeek) ? dayOfWeek : getManilaDayOfWeek();
+
+  const [destRows, lguRows, hourRows, tagRows] = await fetchRawCatalogRows();
 
   const hoursMap = new Map();
   for (const h of hourRows) {

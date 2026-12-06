@@ -52,7 +52,6 @@ const LIST_SELECT = `
 
 const DETAIL_SELECT = `
   ${DESTINATION_COLUMNS},
-  tag_agg.tags,
   d.historical_background,
   d.created_at,
   d.updated_at,
@@ -175,7 +174,6 @@ export async function getDestinationBySlug(slug) {
     SELECT
       ${DETAIL_SELECT}
     ${BASE_JOINS}
-    ${TAG_AGGREGATE_JOIN}
     WHERE d.slug = ?
     LIMIT 1
   `;

@@ -95,7 +95,7 @@ export async function register(req, res, next) {
       token,
     });
   } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (error.code === '23505' || error.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({
         success: false,
         error: {

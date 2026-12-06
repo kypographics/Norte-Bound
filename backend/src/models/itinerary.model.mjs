@@ -1,4 +1,5 @@
 import { getDbPool, query } from '../config/db.mjs';
+import { getManilaDayOfWeek } from '../utils/manila.time.mjs';
 
 export async function createSavedItinerary(userId, payload) {
   const connection = await getDbPool().getConnection();
@@ -91,7 +92,7 @@ export async function getSavedItineraryWithLiveStatus(itineraryId, userId, targe
 
   if (headerRows.length === 0) return null;
 
-  const day = Number.isInteger(targetDayOfWeek) ? targetDayOfWeek : new Date().getDay();
+  const day = Number.isInteger(targetDayOfWeek) ? targetDayOfWeek : getManilaDayOfWeek();
   const itemRows = await query(
     `
       SELECT

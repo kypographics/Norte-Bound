@@ -11,6 +11,7 @@ import {
   toMinutes,
 } from '../utils/geo.matrix.mjs';
 import { formatTime, toBoolean, toNumber } from '../utils/destination.mapper.mjs';
+import { getManilaDayOfWeek } from '../utils/manila.time.mjs';
 
 function isStopOpenAt(dest, dayOfWeek, arrivalMin, departureMin) {
   const schedule = dest.operatingHours?.find((h) => h.dayOfWeek === dayOfWeek);
@@ -129,7 +130,7 @@ export async function generateFeasibleItinerary(preferences) {
   let multiDayCursor = routingOrigin;
 
   for (let dayNum = 1; dayNum <= preferences.availableDays; dayNum += 1) {
-    const dayOfWeek = ((preferences.dayOfWeek ?? new Date().getDay()) + (dayNum - 1)) % 7;
+    const dayOfWeek = ((preferences.dayOfWeek ?? getManilaDayOfWeek()) + (dayNum - 1)) % 7;
     let cursorTime = dayStartMin;
     let cursorCoords = multiDayCursor;
     if (dayNum > 1 && preferences.overnightLguCode) {

@@ -28,8 +28,7 @@ const envSchema = z.object({
   ADMIN_INVITE_CODE: z
     .string()
     .trim()
-    .min(1, 'ADMIN_INVITE_CODE is required')
-    .default('NORTE-CURATOR-2026'),
+    .min(1, 'ADMIN_INVITE_CODE is required'),
   GEMINI_API_KEY: z.string().optional(),
 });
 

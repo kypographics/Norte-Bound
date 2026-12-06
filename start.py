@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import http.server
 import os
 import shutil
@@ -79,11 +78,6 @@ def start_admin_web() -> None:
         print(f"[admin-web] Already running at {ADMIN_WEB_URL}")
         return
 
-    handler = functools.partial(
-        http.server.SimpleHTTPRequestHandler,
-        directory=str(ADMIN_WEB_DIR),
-    )
-
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ADMIN_WEB_DIR), **kwargs)
@@ -91,7 +85,6 @@ def start_admin_web() -> None:
         def log_message(self, format, *args):  # noqa: A002
             pass
 
-    del handler
     _WEB_SERVER = http.server.ThreadingHTTPServer(("127.0.0.1", WEB_PORT), QuietHandler)
     thread = threading.Thread(target=_WEB_SERVER.serve_forever, daemon=True)
     thread.start()

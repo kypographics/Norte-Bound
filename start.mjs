@@ -290,7 +290,7 @@ async function main() {
       openBrowser(ADMIN_WEB_URL);
     }
 
-    const mode = await chooseMode(opts.mode, lan_ip_safe(lanIp));
+    const mode = await chooseMode(opts.mode, lanIp);
     if (mode === 'servers') {
       console.log('\nBackend and Admin Web are active. Press Ctrl+C to stop.');
       await new Promise(() => {});
@@ -322,10 +322,6 @@ async function main() {
     cleanup();
     return 1;
   }
-}
-
-function lan_ip_safe(ip) {
-  return ip || '127.0.0.1';
 }
 
 main().then((code) => process.exit(code));
