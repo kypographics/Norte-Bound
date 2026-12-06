@@ -45,6 +45,36 @@ function escapeHtml(value) {
 }
 
 async function sendEmail({ to, subject, text, html, devPreview }) {
+  if (env.EMAIL_WEBHOOK_URL) {
+    const res = await fetch(env.EMAIL_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        secret: env.EMAIL_WEBHOOK_SECRET || '',
+        to,
+        subject,
+        text,
+        html,
+        name: 'NORTE BOUND',
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const raw = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok || parsed?.ok === false) {
+      throw new Error(
+        `Webhook email delivery failed (${res.status}): ${parsed?.error || raw.slice(0, 200)}`,
+      );
+    }
+    return { provider: 'webhook' };
+  }
+
   if (env.BREVO_API_KEY) {
     const sender = parseSender(getFromAddress());
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
