@@ -32,9 +32,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Explore'), findsOneWidget);
-    expect(find.text('Search'), findsOneWidget);
     expect(find.text('AI Co-Pilot'), findsOneWidget);
+    expect(find.text('My Trips'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Search'), findsNothing);
     expect(find.text('Curator'), findsNothing);
   });
 
@@ -43,9 +44,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Explore'), findsOneWidget);
-    expect(find.text('Search'), findsOneWidget);
     expect(find.text('AI Co-Pilot'), findsOneWidget);
+    expect(find.text('My Trips'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Search'), findsNothing);
     expect(find.text('Curator'), findsNothing);
   });
 }

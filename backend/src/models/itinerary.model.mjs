@@ -109,6 +109,7 @@ export async function getSavedItineraryWithLiveStatus(itineraryId, userId, targe
         d.lgu_code,
         l.name AS lgu_name,
         d.category_code,
+        d.image_url,
         d.latitude,
         d.longitude,
         d.verification_status,
@@ -132,6 +133,72 @@ export async function getSavedItineraryWithLiveStatus(itineraryId, userId, targe
   );
 
   return { itinerary: headerRows[0], items: itemRows };
+}
+
+export async function updateSavedItinerary(itineraryId, userId, payload) {
+  const connection = await getDbPool().getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const [updated] = await connection.execute(
+      `
+        UPDATE itineraries
+        SET title = ?, total_days = ?, total_estimated_cost = ?, preferences_snapshot = ?::jsonb, updated_at = NOW()
+        WHERE id = ? AND user_id = ?
+        RETURNING id
+      `,
+      [
+        payload.title,
+        payload.totalDays,
+        payload.totalEstimatedCost,
+        JSON.stringify(payload.preferencesSnapshot ?? {}),
+        itineraryId,
+        userId,
+      ],
+    );
+
+    if (updated.length === 0) {
+      await connection.rollback();
+      return false;
+    }
+
+    await connection.execute('DELETE FROM itinerary_items WHERE itinerary_id = ?', [
+      itineraryId,
+    ]);
+
+    const placeholders = payload.items
+      .map(() => '(?, ?, ?, ?, ?, ?, ?, ?)')
+      .join(', ');
+    const params = payload.items.flatMap((item) => [
+      itineraryId,
+      item.destinationId,
+      item.dayNumber,
+      item.sequenceOrder,
+      item.scheduledTime ?? null,
+      item.mealWindow ?? null,
+      item.estimatedDurationMinutes ?? 60,
+      item.travelTimeFromPrevMinutes ?? 0,
+    ]);
+
+    await connection.execute(
+      `
+        INSERT INTO itinerary_items (
+          itinerary_id, destination_id, day_number, sequence_order,
+          scheduled_time, meal_window, estimated_duration_minutes, travel_time_from_prev_minutes
+        ) VALUES ${placeholders}
+      `,
+      params,
+    );
+
+    await connection.commit();
+    return true;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function deleteSavedItinerary(itineraryId, userId) {

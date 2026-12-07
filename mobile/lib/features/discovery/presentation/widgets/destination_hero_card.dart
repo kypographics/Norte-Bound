@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/storage/traveler_local_store.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../preferences/presentation/planner_providers.dart';
 import '../../domain/destination_summary.dart';
 import 'destination_artwork.dart';
 
@@ -25,6 +26,11 @@ class DestinationHeroCard extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final isFav = ref.watch(
       travelerLocalStoreProvider.select((s) => s.isFavorite(destination.id)),
+    );
+    final isPinned = ref.watch(
+      plannerProvider.select(
+        (s) => s.preferences.lockedDestinationIds.contains(destination.id),
+      ),
     );
     final shape = const ContinuousRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(24)),
@@ -95,6 +101,48 @@ class DestinationHeroCard extends ConsumerWidget {
                             highlighted: true,
                           ),
                         ],
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: isPinned
+                              ? 'Remove from trip basket'
+                              : 'Pin to trip basket',
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              ref
+                                  .read(plannerProvider.notifier)
+                                  .toggleLockedDestination(
+                                    destination.id,
+                                    name: destination.name,
+                                  );
+                            },
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: ShapeDecoration(
+                                color: isPinned
+                                    ? AppColors.terracotta
+                                    : AppColors.ivorySand.withValues(
+                                        alpha: 0.16,
+                                      ),
+                                shape: const CircleBorder(
+                                  side: BorderSide(
+                                    color: Color(0x3DFAF4EC),
+                                    width: 0.5,
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                isPinned
+                                    ? CupertinoIcons.checkmark_alt
+                                    : CupertinoIcons.plus,
+                                size: 15,
+                                color: AppColors.ivorySand,
+                              ),
+                            ),
+                          ),
+                        ),
                         const SizedBox(width: 6),
                         InkWell(
                           onTap: () {

@@ -17,6 +17,7 @@ import '../../features/discovery/presentation/screens/destination_detail_screen.
 import '../../features/discovery/presentation/screens/discovery_screen.dart';
 import '../../features/discovery/presentation/screens/search_screen.dart';
 import '../../features/itinerary/presentation/itinerary_screen.dart';
+import '../../features/itinerary/presentation/my_trips_screen.dart';
 import '../../features/map/presentation/itinerary_map_screen.dart';
 import '../../features/preferences/presentation/planner_screen.dart';
 import '../../shared/widgets/app_shell_scaffold.dart';
@@ -27,8 +28,8 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _discoveryNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'discovery',
 );
-final _searchNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'search');
 final _plannerNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'planner');
+final _tripsNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'trips');
 final _profileNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profile');
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -56,6 +57,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.register,
         name: AppRoutes.registerName,
         builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.search,
+        name: AppRoutes.searchName,
+        builder: (context, state) => const SearchScreen(),
       ),
       GoRoute(
         path: AppRoutes.destinationDetailPath,
@@ -100,22 +106,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            navigatorKey: _searchNavigatorKey,
-            routes: [
-              GoRoute(
-                path: AppRoutes.search,
-                name: AppRoutes.searchName,
-                builder: (context, state) => const SearchScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
             navigatorKey: _plannerNavigatorKey,
             routes: [
               GoRoute(
                 path: AppRoutes.planner,
                 name: AppRoutes.plannerName,
                 builder: (context, state) => const PlannerScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            navigatorKey: _tripsNavigatorKey,
+            routes: [
+              GoRoute(
+                path: AppRoutes.myTrips,
+                name: AppRoutes.myTripsName,
+                builder: (context, state) => const MyTripsScreen(),
               ),
             ],
           ),

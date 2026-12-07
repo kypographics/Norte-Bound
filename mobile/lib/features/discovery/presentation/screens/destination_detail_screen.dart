@@ -3,8 +3,11 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/router/app_routes.dart';
 import '../../../../core/storage/traveler_local_store.dart';
@@ -43,12 +46,73 @@ class DestinationDetailScreen extends ConsumerWidget {
             colors: [AppColors.warmSand, Color(0xFFF0DFC9)],
           ),
         ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Top Floating App Bar
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Main scrollable body (starts edge-to-edge at top!)
+            Positioned.fill(
+              bottom: 78,
+              child: detailAsync.when(
+                data: (detail) => _DestinationDetailBody(detail: detail),
+                loading: () => destination != null
+                    ? _DestinationDetailBodyFromSummary(summary: destination!)
+                    : const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(
+                          child: LoadingSkeleton(
+                            height: 300,
+                            borderRadius: 24,
+                          ),
+                        ),
+                      ),
+                error: (error, stack) => destination != null
+                    ? _DestinationDetailBodyFromSummary(summary: destination!)
+                    : Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: AppCard(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  CupertinoIcons.exclamationmark_triangle,
+                                  size: 36,
+                                  color: AppColors.terracotta,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Could not load full profile',
+                                  style: textTheme.headlineSmall,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  error.toString(),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: AppColors.mutedForest,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 16),
+                                FilledButton(
+                                  onPressed: () => ref.refresh(
+                                    destinationDetailProvider(slug),
+                                  ),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+
+            // Floating Frosted Top Controls over Full-Bleed Hero
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Row(
                   children: [
                     _CircleButton(
@@ -63,23 +127,17 @@ class DestinationDetailScreen extends ConsumerWidget {
                       },
                     ),
                     const Spacer(),
-                    Text(
-                      'VERIFIED DESTINATION',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: AppColors.terracotta,
-                        fontSize: 9,
-                        letterSpacing: 1.2,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     Builder(
                       builder: (context) {
                         final id = detailAsync.value?.id ?? destination?.id;
                         final slugVal =
-                            detailAsync.value?.slug ?? destination?.slug ?? slug;
+                            detailAsync.value?.slug ??
+                            destination?.slug ??
+                            slug;
                         final nameVal =
-                            detailAsync.value?.name ?? destination?.name ?? slug;
+                            detailAsync.value?.name ??
+                            destination?.name ??
+                            slug;
                         final lguVal =
                             detailAsync.value?.lguName ??
                             destination?.lguName ??
@@ -89,8 +147,10 @@ class DestinationDetailScreen extends ConsumerWidget {
                             destination?.categoryCode ??
                             'natural_attraction';
                         final imgVal =
-                            detailAsync.value?.imageUrl ?? destination?.imageUrl;
-                        final isFav = id != null &&
+                            detailAsync.value?.imageUrl ??
+                            destination?.imageUrl;
+                        final isFav =
+                            id != null &&
                             ref.watch(
                               travelerLocalStoreProvider.select(
                                 (s) => s.isFavorite(id),
@@ -126,166 +186,118 @@ class DestinationDetailScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
 
-              // Body content
-              Expanded(
-                child: detailAsync.when(
-                  data: (detail) => _DestinationDetailBody(detail: detail),
-                  loading: () => destination != null
-                      ? _DestinationDetailBodyFromSummary(summary: destination!)
-                      : const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(
-                            child: LoadingSkeleton(
-                              height: 300,
-                              borderRadius: 24,
-                            ),
-                          ),
-                        ),
-                  error: (error, stack) => destination != null
-                      ? _DestinationDetailBodyFromSummary(summary: destination!)
-                      : Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Center(
-                            child: AppCard(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    CupertinoIcons.exclamationmark_triangle,
-                                    size: 36,
-                                    color: AppColors.terracotta,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Could not load full profile',
-                                    style: textTheme.headlineSmall,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    error.toString(),
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: AppColors.mutedForest,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  FilledButton(
-                                    onPressed: () => ref.refresh(
-                                      destinationDetailProvider(slug),
-                                    ),
-                                    child: const Text('Retry'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-
-              // Sticky Frosted Bottom Action Bar
-              ClipRect(
+            // Sticky Frosted Bottom Action Bar
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: ClipRect(
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                    decoration: BoxDecoration(
-                      color: AppColors.ivorySand.withValues(alpha: 0.84),
-                      border: const Border(
-                        top: BorderSide(color: AppColors.hairline, width: 0.5),
+                  child: SafeArea(
+                    top: false,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                      decoration: BoxDecoration(
+                        color: AppColors.ivorySand.withValues(alpha: 0.9),
+                        border: const Border(
+                          top: BorderSide(color: AppColors.hairline, width: 0.5),
+                        ),
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'ENTRY ESTIMATE',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: AppColors.mutedForest,
-                                  fontSize: 8.5,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                detailAsync.value?.priceLabel ??
-                                    destination?.priceLabel ??
-                                    'Verified rates',
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontFeatures: AppTypography.tabularFigures,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        FilledButton.icon(
-                          onPressed: () {
-                            HapticFeedback.lightImpact();
-                            final router = GoRouter.maybeOf(context);
-                            final messenger = ScaffoldMessenger.of(context);
-                            final resolvedId =
-                                detailAsync.value?.id ?? destination?.id;
-                            final name =
-                                detailAsync.value?.name ??
-                                destination?.name ??
-                                slug;
-                            if (resolvedId != null && resolvedId > 0) {
-                              ref
-                                  .read(plannerProvider.notifier)
-                                  .addDestinationToDraft(
-                                    resolvedId,
-                                    name: name,
-                                  );
-                            }
-                            messenger
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Added $name to active itinerary draft!',
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'ENTRY ESTIMATE',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: AppColors.mutedForest,
+                                    fontSize: 8.5,
+                                    letterSpacing: 0.8,
                                   ),
-                                  action: SnackBarAction(
-                                    label: 'Plan',
-                                    textColor: AppColors.skyBlue,
-                                    onPressed: () =>
-                                        router?.go(AppRoutes.planner),
-                                  ),
-                                  backgroundColor: AppColors.deepForest,
                                 ),
-                              );
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.terracotta,
-                            foregroundColor: AppColors.ivorySand,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 14,
-                            ),
-                            shape: const ContinuousRectangleBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(20),
-                              ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  detailAsync.value?.priceLabel ??
+                                      destination?.priceLabel ??
+                                      'Verified rates',
+                                  style: textTheme.titleMedium?.copyWith(
+                                    fontFeatures: AppTypography.tabularFigures,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          icon: const Icon(CupertinoIcons.plus_circle_fill, size: 16),
-                          label: const Text('Add to Itinerary'),
-                        ),
-                      ],
+                          const SizedBox(width: 16),
+                          FilledButton.icon(
+                            onPressed: () {
+                              HapticFeedback.lightImpact();
+                              final router = GoRouter.maybeOf(context);
+                              final messenger = ScaffoldMessenger.of(context);
+                              final resolvedId =
+                                  detailAsync.value?.id ?? destination?.id;
+                              final name =
+                                  detailAsync.value?.name ??
+                                  destination?.name ??
+                                  slug;
+                              if (resolvedId != null && resolvedId > 0) {
+                                ref
+                                    .read(plannerProvider.notifier)
+                                    .addDestinationToDraft(
+                                      resolvedId,
+                                      name: name,
+                                    );
+                              }
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Added $name to active itinerary draft!',
+                                    ),
+                                    action: SnackBarAction(
+                                      label: 'Plan',
+                                      textColor: AppColors.skyBlue,
+                                      onPressed: () =>
+                                          router?.go(AppRoutes.planner),
+                                    ),
+                                    backgroundColor: AppColors.deepForest,
+                                  ),
+                                );
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.terracotta,
+                              foregroundColor: AppColors.ivorySand,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 14,
+                              ),
+                              shape: const ContinuousRectangleBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(20),
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(
+                              CupertinoIcons.plus_circle_fill,
+                              size: 16,
+                            ),
+                            label: const Text('Add to Itinerary'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -306,71 +318,111 @@ class _DestinationDetailBody extends StatelessWidget {
 
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+      padding: EdgeInsets.zero,
       children: [
+        // Full-bleed edge-to-edge hero artwork
         SizedBox(
-          height: 260,
+          height: 310,
+          width: double.infinity,
           child: DestinationArtwork(
             categoryCode: detail.categoryCode,
             slug: detail.slug,
             name: detail.name,
             imageUrl: detail.imageUrl,
-            borderRadius: 24,
-            iconSize: 68,
+            borderRadius: 0,
+            iconSize: 74,
           ),
         ),
-        const SizedBox(height: 20),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _MetaPill(
-              icon: CupertinoIcons.map_pin_ellipse,
-              label: detail.lguName.toUpperCase(),
-              isSkyBlue: true,
-            ),
-            _MetaPill(
-              icon: CupertinoIcons.tag_fill,
-              label: detail.categoryName.toUpperCase(),
-              isSkyBlue: true,
-            ),
-            _MetaPill(
-              icon: detail.isHiddenGem
-                  ? CupertinoIcons.sparkles
-                  : CupertinoIcons.star_fill,
-              label: detail.popularityLabel.toUpperCase(),
-              isTerracotta: detail.isHiddenGem,
-              isSkyBlue: !detail.isHiddenGem,
-            ),
-            _MetaPill(
-              icon: CupertinoIcons.checkmark_shield_fill,
-              label: detail.verification.statusLabel.toUpperCase(),
-              isSkyBlue: true,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Text(detail.name, style: textTheme.displaySmall),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            const Icon(
-              CupertinoIcons.location,
-              size: 15,
-              color: AppColors.mutedForest,
-            ),
-            const SizedBox(width: 5),
-            Expanded(
-              child: Text(
-                '${detail.address.isNotEmpty ? detail.address : detail.lguName} · ${detail.tourismCluster.replaceAll('_', ' ')}',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: AppColors.mutedForest,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _MetaPill(
+                    icon: CupertinoIcons.map_pin_ellipse,
+                    label: detail.lguName.toUpperCase(),
+                    isSkyBlue: true,
+                  ),
+                  _MetaPill(
+                    icon: CupertinoIcons.tag_fill,
+                    label: detail.categoryName.toUpperCase(),
+                    isSkyBlue: true,
+                  ),
+                  _MetaPill(
+                    icon: detail.isHiddenGem
+                        ? CupertinoIcons.sparkles
+                        : CupertinoIcons.star_fill,
+                    label: detail.popularityLabel.toUpperCase(),
+                    isTerracotta: detail.isHiddenGem,
+                    isSkyBlue: !detail.isHiddenGem,
+                  ),
+                  _MetaPill(
+                    icon: CupertinoIcons.checkmark_shield_fill,
+                    label: detail.verification.statusLabel.toUpperCase(),
+                    isSkyBlue: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(detail.name, style: textTheme.displaySmall),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(
+                    CupertinoIcons.location,
+                    size: 15,
+                    color: AppColors.mutedForest,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '${detail.address.isNotEmpty ? detail.address : detail.lguName} · ${detail.tourismCluster.replaceAll('_', ' ')}',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: AppColors.mutedForest,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              // Quick-Facts Summary Strip
+              AppCard(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _DetailStat(
+                        label: 'ENTRY',
+                        value: detail.pricing.adultEntryLabel,
+                      ),
+                    ),
+                    Container(width: 0.5, height: 34, color: AppColors.hairline),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _DetailStat(
+                        label: 'TODAY',
+                        value: opStatus.label,
+                      ),
+                    ),
+                    Container(width: 0.5, height: 34, color: AppColors.hairline),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _DetailStat(
+                        label: 'ACCESS',
+                        value: detail.highwayAccessible
+                            ? 'Highway'
+                            : 'Local road',
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
         // Verification & Source Attribution Card (Zero Hallucination)
         AppCard(
@@ -644,6 +696,16 @@ class _DestinationDetailBody extends StatelessWidget {
           ),
         ),
 
+        if (detail.latitude != null && detail.longitude != null) ...[
+          const SizedBox(height: 20),
+          _DestinationLocationMapCard(
+            name: detail.name,
+            address: detail.address.isNotEmpty ? detail.address : detail.lguName,
+            latitude: detail.latitude!,
+            longitude: detail.longitude!,
+          ),
+        ],
+
         if (detail.tags.isNotEmpty) ...[
           const SizedBox(height: 20),
           Wrap(
@@ -669,6 +731,9 @@ class _DestinationDetailBody extends StatelessWidget {
             ],
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -685,20 +750,25 @@ class _DestinationDetailBodyFromSummary extends StatelessWidget {
 
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+      padding: EdgeInsets.zero,
       children: [
         SizedBox(
-          height: 260,
+          height: 310,
+          width: double.infinity,
           child: DestinationArtwork(
             categoryCode: summary.categoryCode,
             slug: summary.slug,
             name: summary.name,
             imageUrl: summary.imageUrl,
-            borderRadius: 24,
-            iconSize: 68,
+            borderRadius: 0,
+            iconSize: 74,
           ),
         ),
-        const SizedBox(height: 20),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
         Row(
           children: [
             _MetaPill(
@@ -771,6 +841,9 @@ class _DestinationDetailBodyFromSummary extends StatelessWidget {
           style: textTheme.bodyLarge?.copyWith(
             color: AppColors.mutedForest,
             height: 1.62,
+          ),
+        ),
+            ],
           ),
         ),
       ],
@@ -983,6 +1056,132 @@ class _FinancialLineItem extends StatelessWidget {
         if (showDivider)
           const Divider(height: 1, thickness: 0.5, color: AppColors.hairline),
       ],
+    );
+  }
+}
+
+class _DestinationLocationMapCard extends StatelessWidget {
+  const _DestinationLocationMapCard({
+    required this.name,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final String name;
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  Future<void> _openGoogleMaps() async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude',
+    );
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final point = LatLng(latitude, longitude);
+
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                CupertinoIcons.map_pin_ellipse,
+                size: 16,
+                color: AppColors.terracotta,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Location & Directions',
+                  style: textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  _openGoogleMaps();
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.terracotta,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(CupertinoIcons.location_north_fill, size: 13),
+                label: const Text('Directions ↗'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              height: 150,
+              child: IgnorePointer(
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCenter: point,
+                    initialZoom: 13.5,
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'ph.nortebound.mobile',
+                    ),
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: point,
+                          width: 36,
+                          height: 36,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.terracotta,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.ivorySand,
+                                width: 2.5,
+                              ),
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.map_pin,
+                              size: 17,
+                              color: AppColors.ivorySand,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$name · $address',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.bodySmall?.copyWith(color: AppColors.mutedForest),
+          ),
+        ],
+      ),
     );
   }
 }

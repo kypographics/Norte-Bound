@@ -64,7 +64,7 @@ class TripPreferenceInput {
       budgetScope: jsonString(json['budgetScope'], fallback: 'perPerson'),
       availableDays: jsonInt(json['availableDays'], fallback: 1).clamp(1, 7),
       availableHoursPerDay: (jsonDouble(json['availableHoursPerDay']) ?? 9)
-          .clamp(2, 14),
+          .clamp(0.5, 14),
       startTime: jsonString(json['startTime'], fallback: '08:00'),
       endTime: jsonString(json['endTime'], fallback: '18:00'),
       originLguCode:
@@ -75,6 +75,13 @@ class TripPreferenceInput {
       groupSize: jsonInt(json['groupSize'], fallback: 1).clamp(1, 50),
       transportMode: jsonString(json['transportMode'], fallback: 'motorcycle'),
       pacing: jsonString(json['pacing'], fallback: 'moderate'),
+      lockedDestinationIds: json['lockedDestinationIds'] is List
+          ? (json['lockedDestinationIds'] as List)
+                .whereType<num>()
+                .map((e) => e.toInt())
+                .where((id) => id > 0)
+                .toList(growable: false)
+          : const [],
     );
   }
 
@@ -179,16 +186,43 @@ class ParsedIntentResult {
     required this.originLguCode,
     required this.extractedPreferences,
     required this.requiresUserConfirmation,
+    this.detectedOriginName,
+    this.detectedOriginLat,
+    this.detectedOriginLon,
+    this.matchedDestinations = const {},
+    this.explicitFields = const [],
+    this.guideNote,
+    this.confidenceHighlights = const [],
   });
 
   final String source;
   final String originLguCode;
   final TripPreferenceInput extractedPreferences;
   final bool requiresUserConfirmation;
+  final String? detectedOriginName;
+  final double? detectedOriginLat;
+  final double? detectedOriginLon;
+  final Map<int, String> matchedDestinations;
+  final List<String> explicitFields;
+  final String? guideNote;
+  final List<String> confidenceHighlights;
 
   factory ParsedIntentResult.fromJson(Map<String, dynamic> json) {
     final origin = jsonString(json['originLguCode'], fallback: 'laoag-city');
     final extracted = json['extractedPreferences'];
+    final detectedOrigin = json['detectedOrigin'];
+    final detectedMap =
+        detectedOrigin is Map<String, dynamic> ? detectedOrigin : null;
+    final matched = <int, String>{};
+    if (json['matchedDestinations'] is List) {
+      for (final entry in json['matchedDestinations'] as List) {
+        if (entry is Map<String, dynamic>) {
+          final id = jsonInt(entry['id']);
+          final name = jsonString(entry['name']);
+          if (id > 0 && name.isNotEmpty) matched[id] = name;
+        }
+      }
+    }
     return ParsedIntentResult(
       source: jsonString(json['source'], fallback: 'deterministic-rule-parser'),
       originLguCode: origin,
@@ -197,6 +231,13 @@ class ParsedIntentResult {
         originLguCode: origin,
       ),
       requiresUserConfirmation: json['requiresUserConfirmation'] != false,
+      detectedOriginName: jsonStringNullable(detectedMap?['name']),
+      detectedOriginLat: jsonDouble(detectedMap?['latitude']),
+      detectedOriginLon: jsonDouble(detectedMap?['longitude']),
+      matchedDestinations: matched,
+      explicitFields: jsonStringList(json['explicitFields']),
+      guideNote: jsonStringNullable(json['guideNote']),
+      confidenceHighlights: jsonStringList(json['confidenceHighlights']),
     );
   }
 }

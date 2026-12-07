@@ -1,7 +1,7 @@
 name: norte_bound
 description: "AI-assisted tourism discovery and itinerary planning for Ilocos Norte."
 publish_to: 'none'
-version: 0.1.5+5
+version: 0.1.6+6
 
 environment:
   sdk: ^3.13.0

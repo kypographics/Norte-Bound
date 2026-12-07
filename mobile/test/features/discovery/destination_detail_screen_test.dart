@@ -110,7 +110,7 @@ void main() {
     );
     expect(find.text('Itemized Financial Breakdown'), findsOneWidget);
     expect(find.text('Adult Entrance Fee'), findsOneWidget);
-    expect(find.text('₱50'), findsOneWidget);
+    expect(find.text('₱50'), findsAtLeastNWidgets(1));
     expect(find.text('Student / Senior Concession'), findsOneWidget);
     expect(find.text('₱35'), findsOneWidget);
     expect(find.text('Mandatory Activity / Guide Fee'), findsOneWidget);

@@ -33,6 +33,9 @@ class PlannerState {
     this.prompt = '',
     this.isParsingIntent = false,
     this.intentSource,
+    this.guideNote,
+    this.explicitFields = const {},
+    this.confidenceHighlights = const [],
     this.awaitingConfirmation = false,
     this.isLoadingRecommendations = false,
     this.recommendations,
@@ -43,6 +46,7 @@ class PlannerState {
     this.errorMessage,
     this.usingGps = false,
     this.lockedDestinationNames = const {},
+    this.promptPinnedIds = const {},
     this.isNavigating = false,
     this.activeNavDayIndex = 0,
     this.activeNavStopIndex = 0,
@@ -52,6 +56,9 @@ class PlannerState {
   final String prompt;
   final bool isParsingIntent;
   final String? intentSource;
+  final String? guideNote;
+  final Set<String> explicitFields;
+  final List<String> confidenceHighlights;
   final bool awaitingConfirmation;
   final bool isLoadingRecommendations;
   final RecommendationResponse? recommendations;
@@ -62,6 +69,7 @@ class PlannerState {
   final String? errorMessage;
   final bool usingGps;
   final Map<int, String> lockedDestinationNames;
+  final Set<int> promptPinnedIds;
   final bool isNavigating;
   final int activeNavDayIndex;
   final int activeNavStopIndex;
@@ -71,6 +79,9 @@ class PlannerState {
     String? prompt,
     bool? isParsingIntent,
     String? intentSource,
+    String? guideNote,
+    Set<String>? explicitFields,
+    List<String>? confidenceHighlights,
     bool? awaitingConfirmation,
     bool? isLoadingRecommendations,
     RecommendationResponse? recommendations,
@@ -82,6 +93,7 @@ class PlannerState {
     bool clearError = false,
     bool? usingGps,
     Map<int, String>? lockedDestinationNames,
+    Set<int>? promptPinnedIds,
     bool? isNavigating,
     int? activeNavDayIndex,
     int? activeNavStopIndex,
@@ -91,6 +103,9 @@ class PlannerState {
       prompt: prompt ?? this.prompt,
       isParsingIntent: isParsingIntent ?? this.isParsingIntent,
       intentSource: intentSource ?? this.intentSource,
+      guideNote: guideNote ?? this.guideNote,
+      explicitFields: explicitFields ?? this.explicitFields,
+      confidenceHighlights: confidenceHighlights ?? this.confidenceHighlights,
       awaitingConfirmation: awaitingConfirmation ?? this.awaitingConfirmation,
       isLoadingRecommendations:
           isLoadingRecommendations ?? this.isLoadingRecommendations,
@@ -104,6 +119,7 @@ class PlannerState {
       usingGps: usingGps ?? this.usingGps,
       lockedDestinationNames:
           lockedDestinationNames ?? this.lockedDestinationNames,
+      promptPinnedIds: promptPinnedIds ?? this.promptPinnedIds,
       isNavigating: isNavigating ?? this.isNavigating,
       activeNavDayIndex: activeNavDayIndex ?? this.activeNavDayIndex,
       activeNavStopIndex: activeNavStopIndex ?? this.activeNavStopIndex,
@@ -119,7 +135,9 @@ class PlannerNotifier extends Notifier<PlannerState> {
   @override
   PlannerState build() {
     final userId = ref.watch(authNotifierProvider.select((a) => a.value?.id));
-    final userPrefs = ref.read(authNotifierProvider).value?.travelPreferences;
+    final userPrefs = ref.watch(
+      authNotifierProvider.select((a) => a.value?.travelPreferences),
+    );
     if (userId != null) {
       Future.microtask(loadSavedItineraries);
     }
@@ -129,7 +147,33 @@ class PlannerNotifier extends Notifier<PlannerState> {
         budgetScope: userPrefs?.defaultBudgetScope.apiValue ?? 'perPerson',
         groupSize: userPrefs?.defaultGroupSize ?? 1,
         pacing: userPrefs?.defaultPacing.apiValue ?? 'moderate',
+        interestTags: userPrefs?.favoriteTags ?? const [],
       ),
+    );
+  }
+
+  /// Resets the active draft (prompt, pins, recommendations) back to a clean
+  /// slate while preserving the traveler's saved Profile baseline defaults.
+  void resetDraft() {
+    final userPrefs = ref.read(authNotifierProvider).value?.travelPreferences;
+    state = PlannerState(
+      savedItineraries: state.savedItineraries,
+      itinerary: state.itinerary,
+      isNavigating: state.isNavigating,
+      activeNavDayIndex: state.activeNavDayIndex,
+      activeNavStopIndex: state.activeNavStopIndex,
+      preferences: TripPreferenceInput(
+        originLguCode: state.preferences.originLguCode,
+        originName: state.preferences.originName,
+        originLatitude: state.preferences.originLatitude,
+        originLongitude: state.preferences.originLongitude,
+        transportMode: userPrefs?.defaultTransportMode.apiValue ?? 'motorcycle',
+        budgetScope: userPrefs?.defaultBudgetScope.apiValue ?? 'perPerson',
+        groupSize: userPrefs?.defaultGroupSize ?? 1,
+        pacing: userPrefs?.defaultPacing.apiValue ?? 'moderate',
+        interestTags: userPrefs?.favoriteTags ?? const [],
+      ),
+      usingGps: state.usingGps,
     );
   }
 
@@ -309,22 +353,44 @@ class PlannerNotifier extends Notifier<PlannerState> {
             longitude: state.preferences.originLongitude,
           );
 
-      final hasCustomOrigin = state.preferences.originName != null ||
-          (state.preferences.originLatitude != null &&
-              state.preferences.originLongitude != null);
+      final hasDetectedOrigin = result.detectedOriginName != null;
+      final hasCustomOrigin = !hasDetectedOrigin &&
+          (state.preferences.originName != null ||
+              (state.preferences.originLatitude != null &&
+                  state.preferences.originLongitude != null));
+      final combinedLocked = <int>{
+        ...state.preferences.lockedDestinationIds,
+        ...result.matchedDestinations.keys,
+      }.toList(growable: false);
+      final combinedNames = <int, String>{
+        ...state.lockedDestinationNames,
+        ...result.matchedDestinations,
+      };
       final merged = result.extractedPreferences.copyWith(
-        originLguCode:
-            hasCustomOrigin ? state.preferences.originLguCode : null,
-        originName: state.preferences.originName,
-        originLatitude: state.preferences.originLatitude,
-        originLongitude: state.preferences.originLongitude,
-        lockedDestinationIds: state.preferences.lockedDestinationIds,
+        originLguCode: hasDetectedOrigin
+            ? result.originLguCode
+            : (hasCustomOrigin ? state.preferences.originLguCode : null),
+        originName: hasDetectedOrigin
+            ? result.detectedOriginName
+            : state.preferences.originName,
+        originLatitude: hasDetectedOrigin
+            ? result.detectedOriginLat
+            : state.preferences.originLatitude,
+        originLongitude: hasDetectedOrigin
+            ? result.detectedOriginLon
+            : state.preferences.originLongitude,
+        lockedDestinationIds: combinedLocked,
         excludedDestinationIds: state.preferences.excludedDestinationIds,
       );
 
       state = state.copyWith(
         isParsingIntent: false,
         intentSource: result.source,
+        guideNote: result.guideNote,
+        explicitFields: result.explicitFields.toSet(),
+        confidenceHighlights: result.confidenceHighlights,
+        lockedDestinationNames: combinedNames,
+        promptPinnedIds: result.matchedDestinations.keys.toSet(),
         awaitingConfirmation: true,
         preferences: merged,
       );
@@ -402,6 +468,71 @@ class PlannerNotifier extends Notifier<PlannerState> {
     );
   }
 
+  /// Refines the active itinerary from a short natural-language tweak prompt
+  /// (e.g. "make it cheaper", "add coffee stops", "more relaxed pace").
+  Future<bool> refineActiveItineraryWithAi(String tweakPrompt) async {
+    final trimmed = tweakPrompt.trim();
+    if (trimmed.length < 3) return false;
+    state = state.copyWith(isGeneratingItinerary: true, clearError: true);
+    try {
+      final result = await ref.read(plannerRepositoryProvider).parseIntent(
+            prompt: trimmed,
+            originLguCode: state.preferences.originLguCode,
+            latitude: state.preferences.originLatitude,
+            longitude: state.preferences.originLongitude,
+          );
+      final cur = state.preferences;
+      final ext = result.extractedPreferences;
+      final exp = result.explicitFields.toSet();
+      final hasDetectedOrigin = result.detectedOriginName != null;
+      final merged = cur.copyWith(
+        originLguCode: hasDetectedOrigin ? result.originLguCode : cur.originLguCode,
+        originName: hasDetectedOrigin ? result.detectedOriginName : cur.originName,
+        originLatitude: hasDetectedOrigin ? result.detectedOriginLat : cur.originLatitude,
+        originLongitude: hasDetectedOrigin ? result.detectedOriginLon : cur.originLongitude,
+        budgetAmount: exp.contains('budget') ? ext.budgetAmount : cur.budgetAmount,
+        budgetLevel: exp.contains('budget') ? ext.budgetLevel : cur.budgetLevel,
+        budgetScope: exp.contains('budget') ? ext.budgetScope : cur.budgetScope,
+        availableDays: exp.contains('days') ? ext.availableDays : cur.availableDays,
+        availableHoursPerDay: exp.contains('days')
+            ? ext.availableHoursPerDay
+            : cur.availableHoursPerDay,
+        groupSize: exp.contains('travelers') ? ext.groupSize : cur.groupSize,
+        transportMode:
+            exp.contains('transport') ? ext.transportMode : cur.transportMode,
+        pacing: ext.pacing != 'moderate' ? ext.pacing : cur.pacing,
+        categories: exp.contains('vibe')
+            ? {...cur.categories, ...ext.categories}.toList()
+            : cur.categories,
+        preferredScenery: exp.contains('vibe')
+            ? {...cur.preferredScenery, ...ext.preferredScenery}.toList()
+            : cur.preferredScenery,
+        preferredLgus: ext.preferredLgus.isNotEmpty
+            ? {...cur.preferredLgus, ...ext.preferredLgus}.toList()
+            : cur.preferredLgus,
+        lockedDestinationIds: {
+          ...cur.lockedDestinationIds,
+          ...result.matchedDestinations.keys,
+        }.toList(),
+      );
+      if (result.matchedDestinations.isNotEmpty) {
+        state = state.copyWith(
+          lockedDestinationNames: {
+            ...state.lockedDestinationNames,
+            ...result.matchedDestinations,
+          },
+        );
+      }
+      return await buildItinerary(overridePreferences: merged);
+    } catch (error) {
+      state = state.copyWith(
+        isGeneratingItinerary: false,
+        errorMessage: error.toString(),
+      );
+      return false;
+    }
+  }
+
   Future<bool> buildItinerary({TripPreferenceInput? overridePreferences}) async {
     final targetPrefs = overridePreferences ?? state.preferences;
     state = state.copyWith(
@@ -419,6 +550,8 @@ class PlannerNotifier extends Notifier<PlannerState> {
         itinerary: plan,
         detectedChanges: const [],
       );
+      // Persist latest active itinerary snapshot for offline resilience (non-blocking)
+      ref.read(travelerLocalStoreProvider.notifier).cacheItinerary(0, plan);
       return true;
     } catch (error) {
       state = state.copyWith(
@@ -473,11 +606,20 @@ class PlannerNotifier extends Notifier<PlannerState> {
       return false;
     }
     try {
-      final savedId = await ref.read(plannerRepositoryProvider).saveItinerary(
-            title: title,
-            itinerary: active,
-            preferences: state.preferences,
-          );
+      final repo = ref.read(plannerRepositoryProvider);
+      final existingId = active.savedId;
+      final savedId = existingId != null
+          ? await repo.updateItinerary(
+              itineraryId: existingId,
+              title: title,
+              itinerary: active,
+              preferences: state.preferences,
+            )
+          : await repo.saveItinerary(
+              title: title,
+              itinerary: active,
+              preferences: state.preferences,
+            );
       if (!ref.mounted) return true;
       final savedPlan = active.copyWith(savedId: savedId);
       state = state.copyWith(
@@ -504,7 +646,32 @@ class PlannerNotifier extends Notifier<PlannerState> {
       if (!ref.mounted) return;
       state = state.copyWith(savedItineraries: items);
     } catch (_) {
-      // Keep non-blocking if offline or unauthenticated in isolated widget tests
+      // Fallback to locally cached offline trip packs when disconnected
+      if (!ref.mounted) return;
+      final cached = ref.read(travelerLocalStoreProvider).offlinePlans;
+      if (state.savedItineraries.isEmpty && cached.isNotEmpty) {
+        final offlineSummaries = <SavedItinerarySummary>[];
+        for (final entry in cached.entries) {
+          if (entry.key <= 0) continue;
+          final plan = ref
+              .read(travelerLocalStoreProvider.notifier)
+              .getCachedItinerary(entry.key);
+          if (plan != null) {
+            offlineSummaries.add(
+              SavedItinerarySummary(
+                id: entry.key,
+                title: '${plan.originName} ${plan.totalDays}-Day Plan (Offline)',
+                totalDays: plan.totalDays,
+                totalEstimatedCost: plan.expenseBreakdown.totalEstimatedCost,
+                stopCount: plan.totalStops,
+              ),
+            );
+          }
+        }
+        if (offlineSummaries.isNotEmpty) {
+          state = state.copyWith(savedItineraries: offlineSummaries);
+        }
+      }
     }
   }
 

@@ -21,6 +21,9 @@ abstract final class AppRoutes {
   static const planner = '/planner';
   static const plannerName = 'planner';
 
+  static const myTrips = '/my-trips';
+  static const myTripsName = 'myTrips';
+
   static const itinerary = '/itinerary';
   static const itineraryName = 'itinerary';
 

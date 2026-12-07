@@ -12,8 +12,6 @@ import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../discovery/presentation/discovery_providers.dart';
-import '../../discovery/presentation/widgets/destination_artwork.dart';
-import '../../preferences/domain/trip_plan_models.dart';
 import '../../preferences/presentation/planner_providers.dart';
 import '../domain/models/travel_preferences.dart';
 import '../domain/models/user.dart';
@@ -300,9 +298,11 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
                     _buildCuratorCard(context),
                   ],
                   const SizedBox(height: 18),
-                  _buildSavedPlansCard(context, savedPlans, localStore),
-                  const SizedBox(height: 18),
-                  _buildFavoritesCard(context, localStore),
+                  _buildMyTripsShortcutCard(
+                    context,
+                    savedCount: savedPlans.length,
+                    favoriteCount: localStore.favorites.length,
+                  ),
                   const SizedBox(height: 18),
                   _buildPassportCard(context, localStore),
                   const SizedBox(height: 18),
@@ -490,251 +490,63 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
     );
   }
 
-  Widget _buildSavedPlansCard(
-    BuildContext context,
-    List<SavedItinerarySummary> plans,
-    TravelerLocalState localStore,
-  ) {
+  Widget _buildMyTripsShortcutCard(
+    BuildContext context, {
+    required int savedCount,
+    required int favoriteCount,
+  }) {
     final textTheme = Theme.of(context).textTheme;
 
     return AppCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        GoRouter.maybeOf(context)?.go(AppRoutes.myTrips);
+      },
+      padding: const EdgeInsets.all(18),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: ShapeDecoration(
-                  color: AppColors.terracottaWash,
-                  shape: const ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(15)),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const ShapeDecoration(
+              color: AppColors.skyBlueWash,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(15)),
+              ),
+            ),
+            child: const Icon(
+              CupertinoIcons.map_fill,
+              size: 19,
+              color: AppColors.deepForest,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'My Trips & Saved Places',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                child: const Icon(
-                  CupertinoIcons.bookmark_fill,
-                  size: 19,
-                  color: AppColors.terracotta,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Saved plans', style: textTheme.titleLarge),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Your saved Ilocos Norte itineraries.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.mutedForest,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh saved plans',
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  ref.read(plannerProvider.notifier).loadSavedItineraries();
-                },
-                icon: const Icon(CupertinoIcons.refresh, size: 17),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (plans.isEmpty)
-            Text(
-              'No saved plans yet. Build an itinerary and tap "Save plan" to keep it here.',
-              style: textTheme.bodySmall?.copyWith(color: AppColors.mutedForest),
-            )
-          else
-            for (final plan in plans)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                leading: const Icon(
-                  CupertinoIcons.map_pin_ellipse,
-                  size: 18,
-                  color: AppColors.terracotta,
-                ),
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        plan.title,
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (localStore.hasOfflinePlan(plan.id))
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: const ShapeDecoration(
-                          color: AppColors.skyBlueWash,
-                          shape: StadiumBorder(),
-                        ),
-                        child: Text(
-                          'Offline ready',
-                          style: textTheme.labelSmall?.copyWith(
-                            fontSize: 8.5,
-                            color: AppColors.deepForest,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                subtitle: Text(
-                  '${plan.totalDays}d · ${plan.stopCount} stops · ₱${plan.totalEstimatedCost.round()}',
+                const SizedBox(height: 3),
+                Text(
+                  '$savedCount saved ${savedCount == 1 ? 'plan' : 'plans'} · $favoriteCount ${favoriteCount == 1 ? 'favorite' : 'favorites'}',
                   style: textTheme.bodySmall?.copyWith(
                     color: AppColors.mutedForest,
                     fontFeatures: AppTypography.tabularFigures,
                   ),
                 ),
-                trailing: IconButton(
-                  tooltip: 'Delete saved plan',
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    ref
-                        .read(plannerProvider.notifier)
-                        .deleteSavedItinerary(plan.id);
-                  },
-                  icon: const Icon(CupertinoIcons.trash, size: 17),
-                ),
-                onTap: () async {
-                  HapticFeedback.lightImpact();
-                  final router = GoRouter.maybeOf(context);
-                  final ok = await ref
-                      .read(plannerProvider.notifier)
-                      .openSavedItinerary(plan.id);
-                  if (ok && mounted) {
-                    router?.push(AppRoutes.itinerary);
-                  }
-                },
-              ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFavoritesCard(
-    BuildContext context,
-    TravelerLocalState localStore,
-  ) {
-    final textTheme = Theme.of(context).textTheme;
-    final favs = localStore.favorites;
-
-    return AppCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: ShapeDecoration(
-                  color: AppColors.terracottaWash,
-                  shape: const ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(15)),
-                  ),
-                ),
-                child: const Icon(
-                  CupertinoIcons.heart_fill,
-                  size: 19,
-                  color: AppColors.terracotta,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Favorites', style: textTheme.titleLarge),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Places you saved for your next trip north.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.mutedForest,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (favs.isEmpty)
-            Text(
-              'No favorites yet. Tap the heart icon on any destination to save it here.',
-              style: textTheme.bodySmall?.copyWith(color: AppColors.mutedForest),
-            )
-          else ...[
-            for (final fav in favs)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                leading: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: DestinationArtwork(
-                    categoryCode: fav.categoryCode,
-                    slug: fav.slug,
-                    name: fav.name,
-                    imageUrl: fav.imageUrl,
-                    borderRadius: 12,
-                    iconSize: 18,
-                  ),
-                ),
-                title: Text(
-                  fav.name,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  fav.lguName,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: AppColors.mutedForest,
-                  ),
-                ),
-                trailing: IconButton(
-                  tooltip: 'Remove favorite',
-                  onPressed: () => ref
-                      .read(travelerLocalStoreProvider.notifier)
-                      .toggleFavorite(fav),
-                  icon: const Icon(
-                    CupertinoIcons.heart_fill,
-                    size: 17,
-                    color: AppColors.terracotta,
-                  ),
-                ),
-                onTap: () => GoRouter.maybeOf(context)?.push(
-                  '${AppRoutes.destinationDetail}/${fav.slug}',
-                ),
-              ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                ref
-                    .read(plannerProvider.notifier)
-                    .loadFavoritesIntoPlanner(favs);
-                GoRouter.maybeOf(context)?.go(AppRoutes.planner);
-              },
-              icon: const Icon(CupertinoIcons.sparkles, size: 15),
-              label: const Text('Plan from favorites'),
+              ],
             ),
-          ],
+          ),
+          const Icon(
+            CupertinoIcons.chevron_right,
+            size: 17,
+            color: AppColors.mutedForest,
+          ),
         ],
       ),
     );
@@ -747,7 +559,9 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
     final textTheme = Theme.of(context).textTheme;
     final stamped = localStore.stampedLgus;
     final lguDir = ref.watch(lgusProvider).value;
-    final lgus = lguDir?.clusters.expand((c) => c.lgus).toList() ?? const [];
+    final clusters = lguDir?.orderedClusters ?? const [];
+    final lgus = clusters.expand((c) => c.lgus).toList();
+    final progress = (stamped.length / 22).clamp(0.0, 1.0);
 
     return AppCard(
       padding: const EdgeInsets.all(20),
@@ -756,22 +570,31 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
         children: [
           Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: const ShapeDecoration(
-                  color: AppColors.skyBlueWash,
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(15)),
-                  ),
-                ),
-                child: const Icon(
-                  CupertinoIcons.rosette,
-                  size: 20,
-                  color: AppColors.deepForest,
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CircularProgressIndicator(
+                      value: progress,
+                      strokeWidth: 4.5,
+                      backgroundColor: AppColors.warmSand,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.terracotta,
+                      ),
+                    ),
+                    Text(
+                      '${stamped.length}',
+                      style: textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -779,7 +602,7 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
                     Text('22-LGU Stamp Passport', style: textTheme.titleLarge),
                     const SizedBox(height: 2),
                     Text(
-                      '${stamped.length} / 22 LGUs explored',
+                      '${stamped.length} / 22 LGUs explored across 4 circuits',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.mutedForest,
                         fontFeatures: AppTypography.tabularFigures,
@@ -790,39 +613,73 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: (stamped.length / 22).clamp(0.0, 1.0),
-              minHeight: 7,
-              backgroundColor: AppColors.warmSand,
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                AppColors.terracotta,
+          if (clusters.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            for (final cluster in clusters) ...[
+              Text(
+                cluster.label.toUpperCase(),
+                style: textTheme.labelSmall?.copyWith(
+                  color: AppColors.terracotta,
+                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 9.5,
+                ),
               ),
-            ),
-          ),
-          if (stamped.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final code in stamped)
-                  Chip(
-                    label: Text(
-                      lguDir?.lguByCode(code)?.name ?? code,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: AppColors.deepForest,
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final lgu in cluster.lgus)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: stamped.contains(lgu.lguCode)
+                            ? AppColors.skyBlueWash
+                            : AppColors.warmSand.withValues(alpha: 0.5),
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: stamped.contains(lgu.lguCode)
+                                ? AppColors.deepForest
+                                : AppColors.hairline,
+                            width: 0.5,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (stamped.contains(lgu.lguCode)) ...[
+                            const Icon(
+                              CupertinoIcons.checkmark_seal_fill,
+                              size: 11,
+                              color: AppColors.deepForest,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            lgu.name,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: stamped.contains(lgu.lguCode)
+                                  ? AppColors.deepForest
+                                  : AppColors.mutedForest,
+                              fontWeight: stamped.contains(lgu.lguCode)
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    backgroundColor: AppColors.skyBlueWash,
-                    side: BorderSide.none,
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 12),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+          ] else
+            const SizedBox(height: 14),
           OutlinedButton.icon(
             onPressed: lgus.isEmpty
                 ? null

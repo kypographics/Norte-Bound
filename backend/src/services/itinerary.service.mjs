@@ -1,5 +1,4 @@
 import {
-  classifyDestinationScenery,
   enforceThirtyPercentQuota,
   loadVerifiedCatalog,
   scoreAndFilterDestinations,
@@ -36,11 +35,19 @@ function isStopOpenAt(dest, dayOfWeek, arrivalMin, departureMin) {
   return { ok: true, windowLabel: `Open ${schedule.openingTime}–${schedule.closingTime}` };
 }
 
+function inferMealWindowForMinute(arrivalMin) {
+  if (arrivalMin < 630) return 'breakfast';
+  if (arrivalMin < 840) return 'lunch';
+  if (arrivalMin < 1020) return 'merienda';
+  return 'dinner';
+}
+
 function stopTotalCost(dest, groupSize, transportMode) {
   const pax = Math.max(1, groupSize || 1);
   const entry = (dest.pricing.entranceFeeAdult + dest.pricing.mandatoryActivityFee) * pax;
   const parking = transportMode === 'publicCommute' ? 0 : dest.pricing.parkingFee;
-  return entry + parking;
+  const meal = dest.categoryCode === 'food_culinary' ? mealCostForStop(dest, pax) : 0;
+  return entry + parking + meal;
 }
 
 function mealCostForStop(dest, groupSize) {
@@ -82,7 +89,8 @@ export async function generateFeasibleItinerary(preferences) {
   candidatePool.push(...extraViableLesserKnown);
 
   const wantCategories = new Set(preferences.categories ?? []);
-  const wantScenery = new Set(preferences.preferredScenery ?? []);
+  const areaLgus = new Set(preferences.preferredLgus ?? []);
+  const areaClusters = new Set(preferences.preferredClusters ?? []);
   const allowSeparateFoodStop =
     wantCategories.size === 0 || wantCategories.has('food_culinary');
   const foodPool = allowSeparateFoodStop
@@ -90,8 +98,8 @@ export async function generateFeasibleItinerary(preferences) {
         (d) =>
           d.verificationStatus === 'verified' &&
           (d.categoryCode === 'food_culinary' || d.entityType === 'food_establishment') &&
-          (wantScenery.size === 0 ||
-            (d.sceneryTypes ?? classifyDestinationScenery(d)).some((s) => wantScenery.has(s))),
+          (areaLgus.size === 0 || areaLgus.has(d.lguCode)) &&
+          (areaClusters.size === 0 || areaClusters.has(d.tourismCluster)),
       )
     : [];
 
@@ -165,7 +173,13 @@ export async function generateFeasibleItinerary(preferences) {
         );
         if (leg.distanceKm > maxDistanceKm) continue;
         const arrival = cursorTime + leg.travelMinutes;
-        const duration = cand.recommendedDurationMinutes || 60;
+        const rawDuration = cand.recommendedDurationMinutes || 60;
+        const remainingMin = dayEndMin - arrival;
+        if (remainingMin < 15) continue;
+        const duration =
+          maxAvailableMin < 90
+            ? Math.min(rawDuration, Math.max(15, remainingMin))
+            : rawDuration;
         const departure = arrival + duration;
         if (departure > dayEndMin) continue;
 
@@ -286,6 +300,11 @@ export async function generateFeasibleItinerary(preferences) {
 
       if (!Number.isFinite(leg.distanceKm)) allRoutesCalculable = false;
 
+      const mealWindow =
+        cand.categoryCode === 'food_culinary' ? inferMealWindowForMinute(arrival) : null;
+      if (mealWindow === 'lunch') lunchInjected = true;
+      if (mealWindow === 'dinner') dinnerInjected = true;
+
       dayItems.push({
         sequenceOrder: dayItems.length + 1,
         destinationId: cand.id,
@@ -300,7 +319,7 @@ export async function generateFeasibleItinerary(preferences) {
         popularityTier: cand.popularityTier,
         isCommunityBased: cand.isCommunityBased,
         isLesserKnown: cand.isLesserKnown,
-        mealWindow: cand.categoryCode === 'food_culinary' ? (cursorTime >= 990 ? 'dinner' : 'lunch') : null,
+        mealWindow,
         startTime: formatMinutes(arrival),
         endTime: formatMinutes(departure),
         estimatedDurationMinutes: duration,
@@ -422,7 +441,7 @@ export async function generateFeasibleItinerary(preferences) {
         rebuilt.push({
           ...oldItem,
           sequenceOrder: rebuilt.length + 1,
-          mealWindow: oldItem.mealWindow != null ? (arrival >= 990 ? 'dinner' : 'lunch') : null,
+          mealWindow: oldItem.mealWindow != null ? inferMealWindowForMinute(arrival) : null,
           startTime: formatMinutes(arrival),
           endTime: formatMinutes(departure),
           travelTimeFromPrevMinutes: leg.travelMinutes,
@@ -606,6 +625,7 @@ export function detectSavedItineraryChanges(savedData) {
       lguCode: row.lgu_code,
       lguName: row.lgu_name,
       categoryCode: row.category_code,
+      imageUrl: row.image_url ?? null,
       coordinates: {
         latitude: toNumber(row.latitude),
         longitude: toNumber(row.longitude),

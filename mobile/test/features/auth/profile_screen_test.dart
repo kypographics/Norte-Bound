@@ -72,11 +72,10 @@ void main() {
     expect(find.text('Maria Santos'), findsOneWidget);
     expect(find.text('traveler@example.com'), findsOneWidget);
     expect(find.text('TOURIST'), findsOneWidget);
-    expect(find.text('Saved plans'), findsOneWidget);
-    expect(find.text('Laoag City 2-Day Plan'), findsOneWidget);
-    expect(find.text('Favorites'), findsOneWidget);
+    expect(find.text('My Trips & Saved Places'), findsOneWidget);
+    expect(find.text('1 saved plan · 0 favorites'), findsOneWidget);
     expect(find.text('22-LGU Stamp Passport'), findsOneWidget);
-    expect(find.text('0 / 22 LGUs explored'), findsOneWidget);
+    expect(find.text('0 / 22 LGUs explored across 4 circuits'), findsOneWidget);
     await tester.ensureVisible(find.text('Travel baseline'));
     await tester.pumpAndSettle();
     expect(find.text('Travel baseline'), findsOneWidget);
@@ -90,20 +89,14 @@ void main() {
     expect(find.text('Sign Out'), findsOneWidget);
   });
 
-  testWidgets('profile can remove a saved itinerary plan', (tester) async {
+  testWidgets('profile passport renders circuit-grouped LGU stamps', (
+    tester,
+  ) async {
     await _pumpProfile(tester, testTourist);
 
-    expect(find.text('Laoag City 2-Day Plan'), findsOneWidget);
-    await tester.tap(find.byTooltip('Delete saved plan'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Laoag City 2-Day Plan'), findsNothing);
-    expect(
-      find.text(
-        'No saved plans yet. Build an itinerary and tap "Save plan" to keep it here.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('22-LGU Stamp Passport'), findsOneWidget);
+    expect(find.text('NORTHERN COAST'), findsOneWidget);
+    expect(find.text('Adams'), findsOneWidget);
   });
 
   testWidgets('profile group size stepper updates locally', (tester) async {

@@ -30,7 +30,7 @@ export const tripPreferencesBodySchema = z.object({
   budgetLevel: z.enum(['budget', 'moderate', 'flexible']).default('moderate'),
   budgetScope: z.enum(['perPerson', 'totalGroup']).default('perPerson'),
   availableDays: z.coerce.number().int().min(1).max(7).default(1),
-  availableHoursPerDay: z.coerce.number().min(2).max(14).default(9),
+  availableHoursPerDay: z.coerce.number().min(0.5).max(14).default(9),
   startTime: z.string().regex(timeRegex, 'startTime must be HH:mm').default('08:00'),
   endTime: z.string().regex(timeRegex, 'endTime must be HH:mm').default('18:00'),
   originLguCode: z.string().trim().min(1).default('laoag-city'),

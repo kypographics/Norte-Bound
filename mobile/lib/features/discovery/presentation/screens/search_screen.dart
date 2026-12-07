@@ -203,19 +203,61 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'SEARCH THE CATALOG',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: AppColors.terracotta,
-                                fontSize: 9,
-                                letterSpacing: 1.1,
+                        Row(
+                          children: [
+                            if (GoRouter.maybeOf(context)?.canPop() ??
+                                Navigator.canPop(context)) ...[
+                              IconButton(
+                                tooltip: 'Back',
+                                onPressed: () {
+                                  final router = GoRouter.maybeOf(context);
+                                  if (router != null && router.canPop()) {
+                                    router.pop();
+                                  } else {
+                                    Navigator.maybePop(context);
+                                  }
+                                },
+                                style: IconButton.styleFrom(
+                                  backgroundColor: AppColors.ivorySand,
+                                  side: const BorderSide(
+                                    color: AppColors.hairline,
+                                    width: 0.5,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  CupertinoIcons.chevron_left,
+                                  size: 18,
+                                  color: AppColors.deepForest,
+                                ),
                               ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          'Find the right place.',
-                          style: Theme.of(context).textTheme.headlineLarge,
+                              const SizedBox(width: 10),
+                            ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'SEARCH THE CATALOG',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: AppColors.terracotta,
+                                          fontSize: 9,
+                                          letterSpacing: 1.1,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Find the right place.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.headlineLarge,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -243,6 +285,49 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           onClear: _clearQuery,
                           onSubmitted: (_) => FocusScope.of(context).unfocus(),
                         ),
+                        if (!_hasText && !filter.hasActiveFilters) ...[
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            child: Row(
+                              children: [
+                                for (final quick in const [
+                                  'Pagudpud',
+                                  'Batac',
+                                  'Paoay',
+                                  'Laoag',
+                                  'Adams',
+                                  'Burgos',
+                                ]) ...[
+                                  ActionChip(
+                                    label: Text(
+                                      quick,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: AppColors.deepForest,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                    backgroundColor: AppColors.skyBlueWash,
+                                    side: BorderSide.none,
+                                    onPressed: () {
+                                      HapticFeedback.lightImpact();
+                                      _searchController.text = quick;
+                                      setState(() => _hasText = true);
+                                      ref
+                                          .read(searchFilterProvider.notifier)
+                                          .setQuery(quick);
+                                    },
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,

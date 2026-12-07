@@ -3,6 +3,7 @@ import {
   deleteSavedItinerary,
   getSavedItineraryWithLiveStatus,
   listItinerariesByUser,
+  updateSavedItinerary,
 } from '../models/itinerary.model.mjs';
 import {
   detectSavedItineraryChanges,
@@ -72,6 +73,34 @@ export async function getItineraryDetail(req, res, next) {
       });
     }
 
+    return res.status(200).json({
+      success: true,
+      data: detectSavedItineraryChanges(saved),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function updateItinerary(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ITINERARY_ID', message: 'Invalid itinerary id.' },
+      });
+    }
+
+    const updated = await updateSavedItinerary(id, req.user.id, req.body);
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'ITINERARY_NOT_FOUND', message: 'Itinerary not found.' },
+      });
+    }
+
+    const saved = await getSavedItineraryWithLiveStatus(id, req.user.id);
     return res.status(200).json({
       success: true,
       data: detectSavedItineraryChanges(saved),

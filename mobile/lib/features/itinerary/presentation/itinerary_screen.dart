@@ -5,8 +5,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
@@ -170,9 +172,21 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
       ),
       body: ListView(
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 44),
         children: [
-          // 1. 5-Condition Feasibility Banner
+          // 0. Interactive Route Mini-Map Header for the selected day
+          if (activeDay != null) ...[
+            _ItineraryRouteMiniMap(
+              day: activeDay,
+              onExpandMap: () {
+                HapticFeedback.lightImpact();
+                context.push(AppRoutes.itineraryMap);
+              },
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          // 1. Human-friendly Schedule Summary Banner (no raw dev metrics)
           AppCard(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -192,27 +206,9 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                     Expanded(
                       child: Text(
                         report.isFeasible
-                            ? 'Feasible plan · ${report.passedCount} of 5 checks passed'
-                            : 'Constraint conflict · ${report.passedCount} of 5 checks passed',
+                            ? 'Smooth schedule · Fits your hours & budget'
+                            : 'Tight schedule · Tap Tools to adjust',
                         style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: const ShapeDecoration(
-                        color: AppColors.skyBlueWash,
-                        shape: StadiumBorder(),
-                      ),
-                      child: Text(
-                        '${itinerary.recalculationTimeMs} ms',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: AppColors.deepForest,
-                          fontFeatures: AppTypography.tabularFigures,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -230,9 +226,9 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                       ),
                     ),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
-                  '${itinerary.lesserKnownCount} of ${itinerary.totalStops} stops are community or lesser-known (${(itinerary.lesserKnownRatio * 100).round()}%) · ${itinerary.totalDistanceKm} km total',
+                  '${itinerary.totalStops} verified stops · ${itinerary.totalDistanceKm} km total · ${itinerary.lesserKnownCount} hidden ${itinerary.lesserKnownCount == 1 ? 'gem' : 'gems'}',
                   style: textTheme.bodySmall?.copyWith(
                     color: AppColors.mutedForest,
                     fontFeatures: AppTypography.tabularFigures,
@@ -316,114 +312,119 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
           ],
           const SizedBox(height: 14),
 
-          // Action Row: Start route / Adjust / Save / Check live changes / Food / Share
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          // Clean Decluttered Action Bar: Primary CTA + Save + Trip Tools Sheet
+          Row(
             children: [
-              FilledButton.icon(
-                onPressed: itinerary.days.isEmpty
-                    ? null
-                    : () {
-                        HapticFeedback.lightImpact();
-                        ref
-                            .read(plannerProvider.notifier)
-                            .startRouteNavigation(
-                              dayIndex: _selectedDayIndex.clamp(
-                                0,
-                                itinerary.days.length - 1,
-                              ),
-                            );
-                        context.push(AppRoutes.itineraryMap);
-                      },
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.deepForest,
-                  foregroundColor: AppColors.ivorySand,
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: itinerary.days.isEmpty
+                      ? null
+                      : () {
+                          HapticFeedback.lightImpact();
+                          ref
+                              .read(plannerProvider.notifier)
+                              .startRouteNavigation(
+                                dayIndex: _selectedDayIndex.clamp(
+                                  0,
+                                  itinerary.days.length - 1,
+                                ),
+                              );
+                          context.push(AppRoutes.itineraryMap);
+                        },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.terracotta,
+                    foregroundColor: AppColors.ivorySand,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    shape: const ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(18)),
+                    ),
+                  ),
+                  icon: const Icon(
+                    CupertinoIcons.location_north_fill,
+                    size: 15,
+                  ),
+                  label: const Text('Start route'),
                 ),
-                icon: const Icon(CupertinoIcons.location_north_fill, size: 15),
-                label: const Text('Start route'),
               ),
-              FilledButton.icon(
-                onPressed: () => _openAdjustSheet(context, state.preferences),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.terracotta,
-                  foregroundColor: AppColors.ivorySand,
-                ),
-                icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 15),
-                label: const Text('Adjust plan'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  ref.read(plannerProvider.notifier).checkLiveChanges();
-                },
-                icon: const Icon(CupertinoIcons.refresh, size: 15),
-                label: const Text('Check live changes'),
-              ),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () => _handleSavePlan(itinerary),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.ivorySand,
+                  foregroundColor: AppColors.deepForest,
+                  side: const BorderSide(color: AppColors.hairline, width: 0.5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 13,
+                  ),
+                  shape: const ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(18)),
+                  ),
+                ),
                 icon: Icon(
                   itinerary.savedId != null
                       ? CupertinoIcons.bookmark_fill
                       : CupertinoIcons.bookmark,
                   size: 15,
                 ),
-                label: Text(itinerary.savedId != null ? 'Saved' : 'Save plan'),
+                label: Text(itinerary.savedId != null ? 'Saved' : 'Save'),
               ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  ref
-                      .read(plannerProvider.notifier)
-                      .autoRouteNearestToFurthest(dayIndex: _selectedDayIndex);
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Route ordered from nearest to furthest.',
-                        ),
-                        backgroundColor: AppColors.deepForest,
-                      ),
-                    );
-                },
-                icon: const Icon(CupertinoIcons.compass, size: 15),
-                label: const Text('Nearest → Furthest'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () =>
-                    _openNearbyFoodSheet(context, state.preferences),
-                icon: const Icon(Icons.local_cafe_outlined, size: 15),
-                label: const Text('Add food/coffee'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _openShareSplitSheet(
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Trip tools',
+                onPressed: () => _openTripToolsSheet(
                   context,
                   itinerary,
-                  state.preferences.groupSize,
+                  state.preferences,
                 ),
-                icon: const Icon(CupertinoIcons.share, size: 15),
-                label: const Text('Share / Split'),
+                style: IconButton.styleFrom(
+                  backgroundColor: AppColors.ivorySand,
+                  foregroundColor: AppColors.deepForest,
+                  side: const BorderSide(color: AppColors.hairline, width: 0.5),
+                  padding: const EdgeInsets.all(12),
+                  shape: const ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(16)),
+                  ),
+                ),
+                icon: const Icon(CupertinoIcons.ellipsis, size: 18),
               ),
             ],
           ),
           const SizedBox(height: 16),
 
-          // Day switcher tabs
+          // Day switcher tabs with LGU theme labels
           if (itinerary.days.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (var i = 0; i < itinerary.days.length; i += 1)
-                    ChoiceChip(
-                      label: Text('Day ${itinerary.days[i].dayNumber}'),
-                      selected: _selectedDayIndex == i,
-                      selectedColor: AppColors.skyBlueWash,
-                      onSelected: (_) => setState(() => _selectedDayIndex = i),
-                    ),
-                ],
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < itinerary.days.length; i += 1) ...[
+                      ChoiceChip(
+                        label: Text(_dayTabLabel(itinerary.days[i])),
+                        selected: _selectedDayIndex == i,
+                        selectedColor: AppColors.skyBlueWash,
+                        labelStyle: textTheme.labelMedium?.copyWith(
+                          color: AppColors.deepForest,
+                          fontWeight: _selectedDayIndex == i
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                        onSelected: (_) {
+                          HapticFeedback.lightImpact();
+                          setState(() => _selectedDayIndex = i);
+                        },
+                      ),
+                      if (i < itinerary.days.length - 1)
+                        const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
               ),
             ),
 
@@ -539,52 +540,54 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                                     );
                                   },
                                 ),
-                                IconButton(
-                                  tooltip: 'Move earlier',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: idx > 0
-                                      ? () {
-                                          HapticFeedback.lightImpact();
-                                          ref
-                                              .read(plannerProvider.notifier)
-                                              .moveStopInDay(
-                                                _selectedDayIndex.clamp(
-                                                  0,
-                                                  itinerary.days.length - 1,
-                                                ),
-                                                idx,
-                                                idx - 1,
-                                              );
-                                        }
-                                      : null,
-                                  icon: const Icon(
-                                    CupertinoIcons.chevron_up,
-                                    size: 16,
+                                if (activeDay.stops.length > 1) ...[
+                                  IconButton(
+                                    tooltip: 'Move earlier',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: idx > 0
+                                        ? () {
+                                            HapticFeedback.lightImpact();
+                                            ref
+                                                .read(plannerProvider.notifier)
+                                                .moveStopInDay(
+                                                  _selectedDayIndex.clamp(
+                                                    0,
+                                                    itinerary.days.length - 1,
+                                                  ),
+                                                  idx,
+                                                  idx - 1,
+                                                );
+                                          }
+                                        : null,
+                                    icon: const Icon(
+                                      CupertinoIcons.chevron_up,
+                                      size: 16,
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Move later',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: idx < activeDay.stops.length - 1
-                                      ? () {
-                                          HapticFeedback.lightImpact();
-                                          ref
-                                              .read(plannerProvider.notifier)
-                                              .moveStopInDay(
-                                                _selectedDayIndex.clamp(
-                                                  0,
-                                                  itinerary.days.length - 1,
-                                                ),
-                                                idx,
-                                                idx + 1,
-                                              );
-                                        }
-                                      : null,
-                                  icon: const Icon(
-                                    CupertinoIcons.chevron_down,
-                                    size: 16,
+                                  IconButton(
+                                    tooltip: 'Move later',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: idx < activeDay.stops.length - 1
+                                        ? () {
+                                            HapticFeedback.lightImpact();
+                                            ref
+                                                .read(plannerProvider.notifier)
+                                                .moveStopInDay(
+                                                  _selectedDayIndex.clamp(
+                                                    0,
+                                                    itinerary.days.length - 1,
+                                                  ),
+                                                  idx,
+                                                  idx + 1,
+                                                );
+                                          }
+                                        : null,
+                                    icon: const Icon(
+                                      CupertinoIcons.chevron_down,
+                                      size: 16,
+                                    ),
                                   ),
-                                ),
+                                ],
                                 IconButton(
                                   tooltip: 'Swap stop',
                                   visualDensity: VisualDensity.compact,
@@ -673,13 +676,219 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
     );
   }
 
+  void _openTripToolsSheet(
+    BuildContext context,
+    GeneratedItinerary itinerary,
+    TripPreferenceInput prefs,
+  ) {
+    HapticFeedback.lightImpact();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.ivorySand,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        final textTheme = Theme.of(sheetContext).textTheme;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Trip tools', style: textTheme.headlineSmall),
+              const SizedBox(height: 10),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  CupertinoIcons.sparkles,
+                  color: AppColors.terracotta,
+                ),
+                title: const Text('Refine with AI'),
+                subtitle: const Text(
+                  'Ask AI to tweak pace, budget, or add food stops',
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openAiRefineDialog(context, itinerary);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  CupertinoIcons.slider_horizontal_3,
+                  color: AppColors.terracotta,
+                ),
+                title: const Text('Adjust plan'),
+                subtitle: const Text('Change budget, days, transport, or pacing'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openAdjustSheet(context, prefs);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  CupertinoIcons.compass,
+                  color: AppColors.deepForest,
+                ),
+                title: const Text('Nearest → Furthest'),
+                subtitle: const Text('Reorder stops smoothly from your origin'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  HapticFeedback.lightImpact();
+                  ref
+                      .read(plannerProvider.notifier)
+                      .autoRouteNearestToFurthest(dayIndex: _selectedDayIndex);
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text('Route ordered from nearest to furthest.'),
+                        backgroundColor: AppColors.deepForest,
+                      ),
+                    );
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.local_cafe_outlined,
+                  color: AppColors.deepForest,
+                ),
+                title: const Text('Add food or coffee'),
+                subtitle: const Text('Insert a verified local eatery or cafe'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openNearbyFoodSheet(context, prefs);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  CupertinoIcons.refresh,
+                  color: AppColors.deepForest,
+                ),
+                title: const Text('Check live schedule updates'),
+                subtitle: const Text('Verify hours and advisories for today'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  HapticFeedback.lightImpact();
+                  ref.read(plannerProvider.notifier).checkLiveChanges();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  CupertinoIcons.share,
+                  color: AppColors.deepForest,
+                ),
+                title: const Text('Share & split group budget'),
+                subtitle: const Text('Copy summary or calculate per-person split'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openShareSplitSheet(context, itinerary, prefs.groupSize);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _dayTabLabel(ItineraryDayPlan day) {
+    final lgus = <String>{
+      for (final s in day.stops)
+        if (s.lguName.isNotEmpty) s.lguName.replaceAll(' City', ''),
+    }.take(2).toList(growable: false);
+    if (lgus.isEmpty) return 'Day ${day.dayNumber}';
+    return 'Day ${day.dayNumber} · ${lgus.join(' & ')}';
+  }
+
+  List<String> _buildSmartRefineChips(GeneratedItinerary itinerary) {
+    final chips = <String>[];
+    final exp = itinerary.expenseBreakdown;
+    final hasFood = itinerary.days.any(
+      (d) => d.stops.any(
+        (s) => s.categoryCode == 'food_culinary' || s.mealWindow != null,
+      ),
+    );
+    final budgetCap = exp.budgetAmount ?? 0;
+    final tightBudget = !itinerary.feasibilityReport.isFeasible ||
+        (budgetCap > 0 && exp.totalEstimatedCost >= budgetCap * 0.85);
+
+    if (tightBudget) {
+      chips.add('Swap for free spots');
+    } else {
+      chips.add('Lower budget to ₱1,500');
+    }
+    if (!hasFood) {
+      chips.add('Add local food & coffee stops');
+    } else {
+      chips.add('Try Batac empanada or cafe');
+    }
+    if (itinerary.totalStops >= 4) {
+      chips.add('Make it more relaxed');
+    } else {
+      chips.add('Add 1 more hidden gem');
+    }
+    return chips;
+  }
+
+  Future<void> _openAiRefineDialog(
+    BuildContext context,
+    GeneratedItinerary itinerary,
+  ) async {
+    final quickTweaks = _buildSmartRefineChips(itinerary);
+    final prompt = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextPromptDialog(
+        title: 'Refine itinerary with AI',
+        hintText: 'e.g., make it cheaper and add Batac empanada',
+        confirmLabel: 'Update trip',
+        minLines: 2,
+        maxLines: 3,
+        quickChips: quickTweaks,
+      ),
+    );
+    if (prompt != null && prompt.trim().length >= 3 && mounted) {
+      HapticFeedback.lightImpact();
+      await ref
+          .read(plannerProvider.notifier)
+          .refineActiveItineraryWithAi(prompt);
+    }
+  }
+
+  String _suggestTripTitle(GeneratedItinerary itinerary) {
+    final lgus = <String>{
+      for (final day in itinerary.days)
+        for (final stop in day.stops)
+          if (stop.lguName.isNotEmpty) stop.lguName,
+    }.take(2).toList(growable: false);
+    final area = lgus.isNotEmpty ? lgus.join(' & ') : itinerary.originName;
+    return '$area ${itinerary.totalDays}-Day Plan';
+  }
+
   Future<void> _handleSavePlan(GeneratedItinerary itinerary) async {
     HapticFeedback.lightImpact();
+    final chosenTitle = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextPromptDialog(
+        title: 'Name your trip',
+        initialValue: _suggestTripTitle(itinerary),
+        hintText: 'e.g., Pagudpud Barkada Weekend',
+        confirmLabel: 'Save plan',
+        maxLength: 80,
+      ),
+    );
+    if (!mounted || chosenTitle == null || chosenTitle.isEmpty) return;
+
     final ok = await ref
         .read(plannerProvider.notifier)
-        .saveActiveItinerary(
-          '${itinerary.originName} ${itinerary.totalDays}-Day Plan',
-        );
+        .saveActiveItinerary(chosenTitle);
     if (!mounted) return;
     final router = GoRouter.maybeOf(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -687,12 +896,12 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
     if (ok) {
       messenger.showSnackBar(
         SnackBar(
-          content: const Text('Itinerary saved to your account.'),
+          content: const Text('Itinerary saved to My Trips.'),
           backgroundColor: AppColors.deepForest,
           action: SnackBarAction(
-            label: 'View saved',
+            label: 'My Trips',
             textColor: AppColors.skyBlue,
-            onPressed: () => router?.go(AppRoutes.planner),
+            onPressed: () => router?.go(AppRoutes.myTrips),
           ),
         ),
       );
@@ -1324,6 +1533,251 @@ class _ExpenseStat extends StatelessWidget {
             fontWeight: FontWeight.w700,
             fontFeatures: AppTypography.tabularFigures,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ItineraryRouteMiniMap extends StatelessWidget {
+  const _ItineraryRouteMiniMap({
+    required this.day,
+    required this.onExpandMap,
+  });
+
+  final ItineraryDayPlan day;
+  final VoidCallback onExpandMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final coords = day.stops
+        .where((s) => s.latitude != null && s.longitude != null)
+        .map((s) => LatLng(s.latitude!, s.longitude!))
+        .toList(growable: false);
+
+    if (coords.isEmpty) return const SizedBox.shrink();
+
+    final avgLat =
+        coords.map((p) => p.latitude).reduce((a, b) => a + b) / coords.length;
+    final avgLon =
+        coords.map((p) => p.longitude).reduce((a, b) => a + b) / coords.length;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: SizedBox(
+        height: 190,
+        child: Stack(
+          children: [
+            IgnorePointer(
+              child: FlutterMap(
+                options: MapOptions(
+                  initialCenter: LatLng(avgLat, avgLon),
+                  initialZoom: coords.length == 1 ? 12.2 : 10.2,
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'ph.nortebound.mobile',
+                  ),
+                  if (coords.length >= 2)
+                    PolylineLayer(
+                      polylines: [
+                        Polyline(
+                          points: coords,
+                          strokeWidth: 4,
+                          color: AppColors.terracotta,
+                        ),
+                      ],
+                    ),
+                  MarkerLayer(
+                    markers: [
+                      for (var i = 0; i < coords.length; i++)
+                        Marker(
+                          point: coords[i],
+                          width: 28,
+                          height: 28,
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: AppColors.deepForest,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.ivorySand,
+                                width: 2,
+                              ),
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.ivorySand,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: AppTypography.tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Positioned.fill(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(onTap: onExpandMap),
+              ),
+            ),
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: ShapeDecoration(
+                  color: AppColors.deepForest.withValues(alpha: 0.88),
+                  shape: const StadiumBorder(),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      CupertinoIcons.map_fill,
+                      size: 13,
+                      color: AppColors.ivorySand,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Day ${day.dayNumber} map ↗',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.ivorySand,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.hintText,
+    required this.confirmLabel,
+    this.initialValue = '',
+    this.minLines = 1,
+    this.maxLines = 1,
+    this.maxLength,
+    this.quickChips = const [],
+  });
+
+  final String title;
+  final String hintText;
+  final String confirmLabel;
+  final String initialValue;
+  final int minLines;
+  final int maxLines;
+  final int? maxLength;
+  final List<String> quickChips;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.ivorySand,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(24)),
+      ),
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            minLines: widget.minLines,
+            maxLines: widget.maxLines,
+            maxLength: widget.maxLength,
+            decoration: InputDecoration(
+              hintText: widget.hintText,
+              filled: true,
+              fillColor: AppColors.warmSand.withValues(alpha: 0.6),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: AppColors.hairline,
+                  width: 0.5,
+                ),
+              ),
+            ),
+            onSubmitted: widget.maxLines == 1
+                ? (v) => Navigator.pop(context, v.trim())
+                : null,
+          ),
+          if (widget.quickChips.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final q in widget.quickChips)
+                  ActionChip(
+                    label: Text(
+                      q,
+                      style: const TextStyle(
+                        color: AppColors.deepForest,
+                        fontSize: 11,
+                      ),
+                    ),
+                    backgroundColor: AppColors.skyBlueWash,
+                    side: BorderSide.none,
+                    onPressed: () => _controller.text = q,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.terracotta,
+            foregroundColor: AppColors.ivorySand,
+          ),
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

@@ -21,12 +21,21 @@ void main() {
       await _pumpDiscovery(tester);
 
       expect(find.text('NORTE BOUND'), findsOneWidget);
+      expect(find.text('Laoag City ▾'), findsOneWidget);
       expect(find.text('Find your\nnorth.'), findsOneWidget);
       expect(find.text('Explore by circuit'), findsOneWidget);
+      expect(find.text('Curated starter trips'), findsOneWidget);
+      expect(find.text('Map view'), findsOneWidget);
       expect(find.text('Hidden gems'), findsOneWidget);
       expect(find.text('Kaangrian Falls'), findsOneWidget);
       expect(find.text('Iconic landmarks'), findsOneWidget);
       expect(find.text('Paoay Church'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Batac Riverside Empanada'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('5 LGUs.\nOne northern coast.'), findsOneWidget);
       expect(find.text('Taste the north'), findsOneWidget);
       expect(find.text('Batac Riverside Empanada'), findsOneWidget);
@@ -41,6 +50,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Browse the directory'));
     await tester.pumpAndSettle();
 

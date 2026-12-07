@@ -25,6 +25,7 @@ class AdminCuratorScreen extends ConsumerStatefulWidget {
 
 class _AdminCuratorScreenState extends ConsumerState<AdminCuratorScreen> {
   String _query = '';
+  bool _onlyUnverified = false;
   bool _loading = true;
   String? _error;
   List<DestinationSummary> _items = const [];
@@ -153,7 +154,7 @@ class _AdminCuratorScreenState extends ConsumerState<AdminCuratorScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             child: TextField(
               onChanged: (v) {
                 _query = v.trim();
@@ -174,55 +175,125 @@ class _AdminCuratorScreenState extends ConsumerState<AdminCuratorScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Row(
+              children: [
+                FilterChip(
+                  label: Text(
+                    'Needs verification',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.deepForest,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  selected: _onlyUnverified,
+                  selectedColor: AppColors.terracottaWash,
+                  backgroundColor: AppColors.ivorySand,
+                  side: const BorderSide(color: AppColors.hairline, width: 0.5),
+                  onSelected: (v) {
+                    HapticFeedback.lightImpact();
+                    setState(() => _onlyUnverified = v);
+                  },
+                ),
+                const Spacer(),
+                if (!_loading && _error == null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: const ShapeDecoration(
+                      color: AppColors.skyBlueWash,
+                      shape: StadiumBorder(),
+                    ),
+                    child: Text(
+                      '${_items.where((i) => i.verificationStatus == 'verified').length} verified · ${_items.where((i) => i.verificationStatus != 'verified').length} pending',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.deepForest,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
                 ? Center(child: Text(_error!))
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-                    itemCount: _items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, idx) {
-                      final item = _items[idx];
-                      final isVerified = item.verificationStatus == 'verified';
-                      return AppCard(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.name,
-                                    style: textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${item.lguName} · ${item.priceLabel}',
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: AppColors.mutedForest,
-                                      fontFeatures: AppTypography.tabularFigures,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                : Builder(
+                    builder: (context) {
+                      final visible = _onlyUnverified
+                          ? _items
+                                .where((i) => i.verificationStatus != 'verified')
+                                .toList(growable: false)
+                          : _items;
+                      if (visible.isEmpty) {
+                        return Center(
+                          child: Text(
+                            _onlyUnverified
+                                ? 'All loaded destinations are verified.'
+                                : 'No destinations matched.',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: AppColors.mutedForest,
                             ),
-                            ActionChip(
-                              label: Text(isVerified ? 'Verified' : 'Pending'),
-                              backgroundColor: isVerified
-                                  ? AppColors.skyBlueWash
-                                  : AppColors.terracottaWash,
-                              onPressed: () {
-                                HapticFeedback.lightImpact();
-                                _toggleStatus(item);
-                              },
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, idx) {
+                          final item = visible[idx];
+                          final isVerified =
+                              item.verificationStatus == 'verified';
+                          return AppCard(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        style: textTheme.titleSmall?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${item.lguName} · ${item.priceLabel}',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: AppColors.mutedForest,
+                                          fontFeatures:
+                                              AppTypography.tabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ActionChip(
+                                  label: Text(
+                                    isVerified ? 'Verified' : 'Pending',
+                                  ),
+                                  backgroundColor: isVerified
+                                      ? AppColors.skyBlueWash
+                                      : AppColors.terracottaWash,
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    _toggleStatus(item);
+                                  },
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       );
                     },
                   ),

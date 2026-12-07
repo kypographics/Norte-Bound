@@ -12,7 +12,7 @@
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
     "test": "node tests/evaluate_case_study_metrics.mjs",
-    "test:unit": "node --test tests/security_and_contracts.test.mjs"
+    "test:unit": "node --test tests/security_and_contracts.test.mjs tests/ai_intent_extraction.test.mjs"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

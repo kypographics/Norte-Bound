@@ -26,6 +26,12 @@ class ItineraryMapScreen extends ConsumerStatefulWidget {
 
 class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   final MapController _mapController = MapController();
+  final Dio _osrmDio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 4),
+      receiveTimeout: const Duration(seconds: 4),
+    ),
+  );
   int _selectedDayIndex = 0;
   List<LatLng> _routePoints = const [];
   bool _loadingRoute = false;
@@ -36,6 +42,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   double? _activeLegRoadKm;
   int? _activeLegRoadMinutes;
   String? _lastActiveLegKey;
+  LatLng? _lastActiveLegFrom;
+  LatLng? _lastActiveLegTo;
+  DateTime? _lastActiveLegFetchAt;
   CancelToken? _activeLegCancelToken;
   StreamSubscription<Position>? _gpsSub;
   Position? _livePosition;
@@ -47,6 +56,7 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   void dispose() {
     _routeCancelToken?.cancel('disposed');
     _activeLegCancelToken?.cancel('disposed');
+    _osrmDio.close(force: true);
     _gpsSub?.cancel();
     _mapController.dispose();
     super.dispose();
@@ -260,7 +270,31 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
         '${from.latitude.toStringAsFixed(4)},${from.longitude.toStringAsFixed(4)};${to.latitude.toStringAsFixed(4)},${to.longitude.toStringAsFixed(4)}';
     if (key == _lastActiveLegKey) return;
 
+    // Throttle OSRM active-leg requests during live driving to avoid rate-limits:
+    // Re-fetch immediately if destination changed; otherwise only when >= 30s
+    // elapsed AND user moved >= 100m from the last fetched origin.
+    final sameTarget =
+        _lastActiveLegTo != null &&
+        (_lastActiveLegTo!.latitude - to.latitude).abs() < 1e-5 &&
+        (_lastActiveLegTo!.longitude - to.longitude).abs() < 1e-5;
+    if (sameTarget && _lastActiveLegFrom != null && _lastActiveLegFetchAt != null) {
+      final elapsedSec =
+          DateTime.now().difference(_lastActiveLegFetchAt!).inSeconds;
+      final movedKm = haversineDistanceKm(
+        _lastActiveLegFrom!.latitude,
+        _lastActiveLegFrom!.longitude,
+        from.latitude,
+        from.longitude,
+      );
+      if (elapsedSec < 30 || movedKm < 0.1) {
+        return;
+      }
+    }
+
     _lastActiveLegKey = key;
+    _lastActiveLegFrom = from;
+    _lastActiveLegTo = to;
+    _lastActiveLegFetchAt = DateTime.now();
     final fallback = _buildRoadCorridorPolyline([from, to]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -282,16 +316,10 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     final cancelToken = CancelToken();
     _activeLegCancelToken = cancelToken;
 
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 4),
-      ),
-    );
     try {
       final coords =
           '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
-      final response = await dio.get<Map<String, dynamic>>(
+      final response = await _osrmDio.get<Map<String, dynamic>>(
         'https://router.project-osrm.org/route/v1/driving/$coords',
         queryParameters: const {'overview': 'full', 'geometries': 'geojson'},
         cancelToken: cancelToken,
@@ -308,8 +336,6 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
       }
     } catch (_) {
       // Keep corridor fallback when offline or OSRM unavailable
-    } finally {
-      dio.close(force: true);
     }
   }
 
@@ -353,17 +379,11 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     final cancelToken = CancelToken();
     _routeCancelToken = cancelToken;
 
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 4),
-      ),
-    );
     try {
       final coords = waypoints
           .map((p) => '${p.longitude},${p.latitude}')
           .join(';');
-      final response = await dio.get<Map<String, dynamic>>(
+      final response = await _osrmDio.get<Map<String, dynamic>>(
         'https://router.project-osrm.org/route/v1/driving/$coords',
         queryParameters: const {'overview': 'full', 'geometries': 'geojson'},
         cancelToken: cancelToken,
@@ -381,7 +401,6 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     } catch (_) {
       // Keep curved road-corridor fallback when offline or OSRM unavailable
     } finally {
-      dio.close(force: true);
       if (mounted && _lastRouteKey == requestKey) {
         setState(() => _loadingRoute = false);
       }

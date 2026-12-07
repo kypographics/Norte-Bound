@@ -52,6 +52,10 @@ class _FakePlannerRepository extends PlannerRepository {
       source: 'deterministic-rule-parser',
       originLguCode: 'laoag-city',
       requiresUserConfirmation: true,
+      explicitFields: ['days', 'vibe'],
+      guideNote:
+          'Excited for your 2-day trip around Pagudpud! I locked in what you shared — let’s quickly cover the remaining details below.',
+      confidenceHighlights: ['2 days', 'Pagudpud', 'Coastal'],
       extractedPreferences: TripPreferenceInput(
         categories: ['natural_attraction'],
         preferredScenery: ['coastal'],
@@ -221,68 +225,70 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Plan your north.'), findsOneWidget);
-    expect(find.text('Starting from Laoag City'), findsOneWidget);
-    expect(find.text('Saved plans'), findsOneWidget);
-    expect(find.text('Laoag City 2-Day Plan'), findsOneWidget);
+    expect(find.text('Starting from Laoag City'), findsNothing);
+    expect(find.text('1. Idea'), findsNothing);
+    expect(find.text('2. Details'), findsNothing);
+    expect(find.text('3. Places'), findsNothing);
 
-    await tester.tap(find.byTooltip('Delete saved plan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Laoag City 2-Day Plan'), findsNothing);
-    expect(
-      find.text(
-        'No saved itinerary plans yet. Build an itinerary and tap "Save plan" to keep it here.',
-      ),
-      findsOneWidget,
-    );
-
+    // Opener: enter natural-language prompt and extract
     await tester.enterText(
       find.byType(TextField),
       '2-day coastal trip near Pagudpud under 2500',
     );
-    await tester.ensureVisible(find.text('Extract trip details'));
+    await tester.ensureVisible(find.text('Extract & Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Extract trip details'));
+    await tester.tap(find.text('Extract & Continue'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Confirm extracted trip details'), findsOneWidget);
-    expect(find.text('REVIEW BEFORE SCORING'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Budget options'),
-      200,
-      scrollable: find.byType(Scrollable).first,
+    // Days & Vibe were explicitly stated -> automatically skipped!
+    // Starts directly at Travelers (Question 1 of 4) with grounded AI note.
+    expect(find.text('Question 1 of 4'), findsOneWidget);
+    expect(
+      find.text("Who's joining you on this adventure?"),
+      findsOneWidget,
     );
+    expect(
+      find.text(
+        'Excited for your 2-day trip around Pagudpud! I locked in what you shared — let’s quickly cover the remaining details below.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('✓ 2 days'), findsOneWidget);
+    await tester.tap(find.text('Couple / Duo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    // Question 2 of 4: Budget
+    expect(find.text('Question 2 of 4'), findsOneWidget);
+    expect(find.text("What's your travel budget?"), findsOneWidget);
     expect(find.text('Per person'), findsOneWidget);
     expect(find.text('Total group'), findsOneWidget);
-    expect(find.text('Budget'), findsOneWidget);
-    expect(find.text('Moderate'), findsOneWidget);
-    expect(find.text('Flexible'), findsOneWidget);
+
     await tester.tap(find.text('Total group'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('₱5,000'));
     await tester.pumpAndSettle();
-    expect(find.text('2d · ₱5000 total'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Find matching places'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -240));
+    await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
+
+    // Question 3 of 4: Transport
+    expect(find.text('Question 3 of 4'), findsOneWidget);
+    expect(
+      find.text('How are you cruising through Ilocos Norte?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    // Question 4 of 4: Final touches (including overnight stay for 2-day trip)
+    expect(find.text('Question 4 of 4'), findsOneWidget);
+    expect(find.text('Overnight stay (Day 2+ base)'), findsOneWidget);
+
     await tester.tap(find.text('Find matching places'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Overnight stay (Day 2+ base)'), findsOneWidget);
-    expect(find.text('Find matching places (2)'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Anuplig Falls'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -180));
-    await tester.pumpAndSettle();
+    expect(find.text('2d · ₱5000 total'), findsOneWidget);
     expect(find.text('Anuplig Falls'), findsOneWidget);
     expect(find.text('92% match'), findsOneWidget);
     expect(find.text('Hidden gem'), findsOneWidget);
@@ -292,7 +298,56 @@ void main() {
     );
   });
 
-  testWidgets('itinerary screen renders 5-condition feasibility banner, expense breakdown, and timeline', (
+  testWidgets('planner conversational 7-question flow renders cleanly without overflow on 390x844 phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authNotifierProvider.overrideWith(
+            () => FixedAuthNotifier(testTourist),
+          ),
+          lgusProvider.overrideWith((ref) async => fakeLguDirectory),
+          taxonomyProvider.overrideWith((ref) async => fakeTaxonomy),
+          plannerRepositoryProvider.overrideWithValue(_FakePlannerRepository()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const PlannerScreen(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Opener -> Step by step chat (all 7 separate questions including Origin)
+    expect(find.text('Pagudpud Weekend'), findsOneWidget);
+    await tester.ensureVisible(find.text("Let's plan step by step →"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Let's plan step by step →"));
+    await tester.pumpAndSettle();
+
+    for (var q = 1; q <= 6; q++) {
+      expect(find.text('Question $q of 7'), findsOneWidget);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Question 7 of 7'), findsOneWidget);
+    await tester.tap(find.text('Find matching places'));
+    await tester.pumpAndSettle();
+
+    // Matched places
+    expect(find.text('Matching places (2)'), findsOneWidget);
+    expect(find.text('Build itinerary'), findsOneWidget);
+  });
+
+  testWidgets('itinerary screen renders route mini-map, human schedule summary, expense breakdown, and timeline', (
     tester,
   ) async {
     final container = ProviderContainer(
@@ -319,20 +374,24 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Feasible plan · 5 of 5 checks passed'), findsOneWidget);
-    expect(find.text('18 ms'), findsOneWidget);
+    expect(find.text('Smooth schedule · Fits your hours & budget'), findsOneWidget);
+    expect(find.text('Day 1 map ↗'), findsOneWidget);
     expect(find.text('₱515 of ₱2500'), findsOneWidget);
     expect(find.text('Anuplig Falls'), findsOneWidget);
     expect(find.text('09:12 – 10:42'), findsOneWidget);
 
-    expect(find.text('Save'), findsOneWidget);
-    expect(find.text('Save plan'), findsOneWidget);
+    expect(find.text('Save'), findsNWidgets(2));
+    await tester.tap(find.text('Save').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Name your trip'), findsOneWidget);
     await tester.tap(find.text('Save plan'));
     await tester.pumpAndSettle();
     expect(find.text('Saved'), findsNWidgets(2));
-    expect(find.text('Itinerary saved to your account.'), findsOneWidget);
-    expect(find.text('View saved'), findsOneWidget);
+    expect(find.text('Itinerary saved to My Trips.'), findsOneWidget);
+    expect(find.text('My Trips'), findsOneWidget);
 
+    await tester.tap(find.byTooltip('Trip tools'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Adjust plan'));
     await tester.pumpAndSettle();
     expect(find.text('Per person'), findsOneWidget);
@@ -343,7 +402,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Lock stop'), findsOneWidget);
-    await tester.tap(find.text('Share / Split'));
+    await tester.tap(find.byTooltip('Trip tools'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share & split group budget'));
     await tester.pumpAndSettle();
     expect(find.text('Share & Group Split'), findsOneWidget);
     expect(find.text('Copy summary'), findsOneWidget);
@@ -533,16 +594,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Change origin'));
+    await tester.tap(find.text("Let's plan step by step →"));
     await tester.pumpAndSettle();
 
+    expect(find.text('Where are you starting your trip from?'), findsOneWidget);
+    await tester.tap(find.text('Pick another town or city (Laoag City)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Use current GPS location'), findsOneWidget);
     expect(find.text('ACROSS THE PHILIPPINES'), findsOneWidget);
-    expect(find.text('Metro Manila'), findsOneWidget);
+    expect(find.text('Metro Manila'), findsWidgets);
 
-    await tester.tap(find.text('Metro Manila'));
+    await tester.tap(find.text('Metro Manila').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Starting from Metro Manila'), findsOneWidget);
+    expect(find.text('Pick another town or city (Metro Manila)'), findsOneWidget);
   });
 }
 

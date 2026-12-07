@@ -112,6 +112,50 @@ class PlannerRepository {
     throw const ApiException(message: 'Failed to save itinerary.');
   }
 
+  Future<int> updateItinerary({
+    required int itineraryId,
+    required String title,
+    required GeneratedItinerary itinerary,
+    required TripPreferenceInput preferences,
+  }) async {
+    final items = itinerary.days
+        .expand(
+          (day) => day.stops.map(
+            (stop) => {
+              'destinationId': stop.destinationId,
+              'dayNumber': day.dayNumber,
+              'sequenceOrder': stop.sequenceOrder,
+              'scheduledTime': '${stop.startTime}-${stop.endTime}',
+              'mealWindow': stop.mealWindow,
+              'estimatedDurationMinutes': stop.estimatedDurationMinutes,
+              'travelTimeFromPrevMinutes': stop.travelTimeFromPrevMinutes,
+            },
+          ),
+        )
+        .toList(growable: false);
+
+    final response = await _request(
+      () => _dio.put<Map<String, dynamic>>(
+        ApiEndpoints.itineraryById(itineraryId),
+        data: {
+          'title': title,
+          'totalDays': itinerary.totalDays,
+          'totalEstimatedCost': itinerary.expenseBreakdown.totalEstimatedCost,
+          'preferencesSnapshot': preferences.toJson(),
+          'items': items,
+        },
+      ),
+    );
+    final data = response.data?['data'];
+    if (data is Map<String, dynamic> &&
+        data['itinerary'] is Map<String, dynamic>) {
+      final id = data['itinerary']['id'];
+      if (id is int) return id;
+      if (id is num) return id.toInt();
+    }
+    return itineraryId;
+  }
+
   Future<List<SavedItinerarySummary>> fetchSavedItineraries() async {
     final response = await _request(
       () => _dio.get<Map<String, dynamic>>(ApiEndpoints.itineraries),
@@ -242,6 +286,7 @@ class PlannerRepository {
               lguName: (raw['lguName'] as String?) ?? '',
               categoryCode: (raw['categoryCode'] as String?) ?? '',
               categoryName: (raw['categoryCode'] as String?) ?? 'Destination',
+              imageUrl: raw['imageUrl'] as String?,
               popularityTier: 'moderate',
               isCommunityBased: false,
               isLesserKnown: false,

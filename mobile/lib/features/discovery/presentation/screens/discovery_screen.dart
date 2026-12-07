@@ -11,21 +11,74 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_card.dart';
 import '../../../../shared/widgets/loading_skeleton.dart';
 import '../../../auth/presentation/auth_providers.dart';
+import '../../../preferences/presentation/planner_providers.dart';
+import '../../../preferences/presentation/widgets/planner_sheets.dart';
 import '../../domain/destination_summary.dart';
 import '../../domain/lgu.dart';
 import '../discovery_providers.dart';
+import '../widgets/curated_trips_rail.dart';
 import '../widgets/destination_compact_tile.dart';
 import '../widgets/destination_hero_card.dart';
+import '../widgets/explore_map_view.dart';
 import '../widgets/lgu_cluster_sheet.dart';
 
-class DiscoveryScreen extends ConsumerWidget {
+class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DiscoveryScreen> createState() => _DiscoveryScreenState();
+}
+
+class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
+  bool _mapMode = false;
+
+  List<DestinationSummary> _uniqueDestinations(ExploreFeed feed) {
+    final seen = <int>{};
+    final out = <DestinationSummary>[];
+    for (final list in [
+      feed.iconicHighlights,
+      feed.hiddenGems,
+      feed.culinaryStops,
+    ]) {
+      for (final d in list) {
+        if (seen.add(d.id)) out.add(d);
+      }
+    }
+    return out;
+  }
+
+  void _openOriginSheet(LguDirectory? lguDir) {
+    showOriginPickerSheet(
+      context: context,
+      directory: lguDir,
+      onUseGps: () => ref.read(plannerProvider.notifier).acquireGpsLocation(),
+      onSelectLgu: (code) =>
+          ref.read(plannerProvider.notifier).setOriginLgu(code),
+      onSelectPhilippineOrigin: ({
+        required String code,
+        required String name,
+        required double latitude,
+        required double longitude,
+      }) =>
+          ref.read(plannerProvider.notifier).setPhilippineOrigin(
+                code: code,
+                name: name,
+                latitude: latitude,
+                longitude: longitude,
+              ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final feed = ref.watch(exploreFeedProvider);
+    final planner = ref.watch(plannerProvider);
+    final lguDir = ref.watch(lgusProvider).value ?? feed.value?.lguDirectory;
+    final originLabel = resolvePlannerOriginLabel(planner, lguDir);
     final user = ref.watch(authNotifierProvider).value;
     final firstName = _firstName(user?.fullName);
+    final hasBasket = planner.preferences.lockedDestinationIds.isNotEmpty ||
+        planner.isNavigating;
 
     return Scaffold(
       body: DecoratedBox(
@@ -38,57 +91,145 @@ class DiscoveryScreen extends ConsumerWidget {
         ),
         child: SafeArea(
           bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: RefreshIndicator(
-                color: AppColors.terracotta,
-                backgroundColor: AppColors.ivorySand,
-                onRefresh: () => _refresh(ref),
-                child: ListView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 120),
+          child: Stack(
+            children: [
+              if (_mapMode && feed.hasValue)
+                Column(
                   children: [
-                    _DiscoveryHeader(
-                      firstName: firstName,
-                      onAvatarTap: () => context.go(AppRoutes.profile),
-                    ),
-                    const SizedBox(height: 26),
-                    Text(
-                      'Find your\nnorth.',
-                      style: Theme.of(context).textTheme.displayMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Verified places, quiet detours, and local flavor across '
-                      'Ilocos Norte.',
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: AppColors.mutedForest,
-                        height: 1.55,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                      child: _DiscoveryHeader(
+                        firstName: firstName,
+                        originLabel: originLabel,
+                        usingGps: planner.usingGps,
+                        onOriginTap: () => _openOriginSheet(lguDir),
+                        onAvatarTap: () => context.go(AppRoutes.profile),
                       ),
                     ),
-                    const SizedBox(height: 22),
-                    _SearchTrigger(onTap: () => context.go(AppRoutes.search)),
-                    const SizedBox(height: 28),
-                    ...feed.when(
-                      loading: () => const [_DiscoveryLoading()],
-                      error: (error, stackTrace) => [
-                        _DiscoveryError(
-                          message: _errorMessage(error),
-                          onRetry: () {
-                            ref.invalidate(lgusProvider);
-                            ref.invalidate(exploreFeedProvider);
-                          },
-                        ),
-                      ],
-                      data: (feed) => _feedSections(context, ref, feed),
+                    Expanded(
+                      child: ExploreMapView(
+                        destinations: _uniqueDestinations(feed.value!),
+                        lockedIds: planner.preferences.lockedDestinationIds,
+                        onOpenDestination: (d) => _openDestination(context, d),
+                        onTogglePin: (d) => ref
+                            .read(plannerProvider.notifier)
+                            .toggleLockedDestination(d.id, name: d.name),
+                      ),
                     ),
                   ],
+                )
+              else
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: RefreshIndicator(
+                      color: AppColors.terracotta,
+                      backgroundColor: AppColors.ivorySand,
+                      onRefresh: () => _refresh(ref),
+                      child: ListView(
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 165),
+                        children: [
+                          _DiscoveryHeader(
+                            firstName: firstName,
+                            originLabel: originLabel,
+                            usingGps: planner.usingGps,
+                            onOriginTap: () => _openOriginSheet(lguDir),
+                            onAvatarTap: () => context.go(AppRoutes.profile),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            'Find your\nnorth.',
+                            style: Theme.of(context).textTheme.displayMedium,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Verified places, quiet detours, and local flavor across '
+                            'Ilocos Norte.',
+                            style:
+                                Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                      color: AppColors.mutedForest,
+                                      height: 1.55,
+                                    ),
+                          ),
+                          const SizedBox(height: 20),
+                          _SearchTrigger(
+                            onTap: () => context.push(AppRoutes.search),
+                          ),
+                          const SizedBox(height: 26),
+                          ...feed.when(
+                            loading: () => const [_DiscoveryLoading()],
+                            error: (error, stackTrace) => [
+                              _DiscoveryError(
+                                message: _errorMessage(error),
+                                onRetry: () {
+                                  ref.invalidate(lgusProvider);
+                                  ref.invalidate(exploreFeedProvider);
+                                },
+                              ),
+                            ],
+                            data: (feed) => _feedSections(context, ref, feed),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+
+              // Airbnb-style floating Map / List toggle pill
+              if (feed.hasValue)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: hasBasket ? 146 : 98,
+                  child: Center(
+                    child: Material(
+                      color: AppColors.deepForest,
+                      shape: const StadiumBorder(),
+                      elevation: 5,
+                      shadowColor: AppColors.deepForest.withValues(alpha: 0.25),
+                      child: InkWell(
+                        customBorder: const StadiumBorder(),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          setState(() => _mapMode = !_mapMode);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _mapMode
+                                    ? CupertinoIcons.list_bullet
+                                    : CupertinoIcons.map_fill,
+                                size: 15,
+                                color: AppColors.ivorySand,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _mapMode ? 'List view' : 'Map view',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(
+                                      color: AppColors.ivorySand,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -102,6 +243,9 @@ class DiscoveryScreen extends ConsumerWidget {
   ) {
     final directory = feed.lguDirectory;
     final clusters = directory.orderedClusters;
+    final isBuilding = ref.watch(
+      plannerProvider.select((s) => s.isGeneratingItinerary),
+    );
 
     return [
       const _FestivalsAndAdvisoriesStrip(),
@@ -135,6 +279,38 @@ class DiscoveryScreen extends ConsumerWidget {
           },
         ),
       ),
+      const SizedBox(height: 28),
+      _SectionHeader(
+        eyebrow: 'READY-MADE ROUTES',
+        title: 'Curated starter trips',
+        actionLabel: 'Custom AI',
+        onAction: () => context.go(AppRoutes.planner),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'Open a complete verified itinerary in one tap, then tweak any stop.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 12),
+      CuratedTripsRail(
+        isBuilding: isBuilding,
+        onSelectTemplate: (tpl) async {
+          final currentPrefs = ref.read(plannerProvider).preferences;
+          final merged = tpl.preferences.copyWith(
+            originLguCode: currentPrefs.originLguCode,
+            originName: currentPrefs.originName,
+            originLatitude: currentPrefs.originLatitude,
+            originLongitude: currentPrefs.originLongitude,
+          );
+          ref.read(plannerProvider.notifier).updatePreferences(merged);
+          final ok = await ref
+              .read(plannerProvider.notifier)
+              .buildItinerary(overridePreferences: merged);
+          if (ok && context.mounted) {
+            context.push(AppRoutes.itinerary);
+          }
+        },
+      ),
       if (feed.hiddenGems.isNotEmpty) ...[
         const SizedBox(height: 32),
         _SectionHeader(
@@ -144,7 +320,7 @@ class DiscoveryScreen extends ConsumerWidget {
           onAction: () {
             ref.read(searchFilterProvider.notifier).reset();
             ref.read(searchFilterProvider.notifier).toggleHiddenGems();
-            context.go(AppRoutes.search);
+            context.push(AppRoutes.search);
           },
         ),
         const SizedBox(height: 6),
@@ -182,7 +358,7 @@ class DiscoveryScreen extends ConsumerWidget {
             ref
                 .read(searchFilterProvider.notifier)
                 .setPopularityTier('iconic_hub');
-            context.go(AppRoutes.search);
+            context.push(AppRoutes.search);
           },
         ),
         const SizedBox(height: 6),
@@ -225,7 +401,7 @@ class DiscoveryScreen extends ConsumerWidget {
             ref
                 .read(searchFilterProvider.notifier)
                 .setCategoryCode('food_culinary');
-            context.go(AppRoutes.search);
+            context.push(AppRoutes.search);
           },
         ),
         const SizedBox(height: 6),
@@ -303,7 +479,7 @@ class DiscoveryScreen extends ConsumerWidget {
         filters.reset();
         filters.setLguCode(lgu.lguCode);
         HapticFeedback.lightImpact();
-        context.go(AppRoutes.search);
+        context.push(AppRoutes.search);
       },
     );
   }
@@ -317,9 +493,18 @@ class DiscoveryScreen extends ConsumerWidget {
 }
 
 class _DiscoveryHeader extends StatelessWidget {
-  const _DiscoveryHeader({required this.firstName, required this.onAvatarTap});
+  const _DiscoveryHeader({
+    required this.firstName,
+    required this.originLabel,
+    required this.usingGps,
+    required this.onOriginTap,
+    required this.onAvatarTap,
+  });
 
   final String firstName;
+  final String originLabel;
+  final bool usingGps;
+  final VoidCallback onOriginTap;
   final VoidCallback onAvatarTap;
 
   @override
@@ -329,21 +514,21 @@ class _DiscoveryHeader extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 46,
-          height: 46,
+          width: 44,
+          height: 44,
           decoration: const ShapeDecoration(
             color: AppColors.deepForest,
             shape: ContinuousRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
+              borderRadius: BorderRadius.all(Radius.circular(15)),
             ),
           ),
           child: const Icon(
             CupertinoIcons.compass,
             color: AppColors.ivorySand,
-            size: 24,
+            size: 22,
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -352,22 +537,48 @@ class _DiscoveryHeader extends StatelessWidget {
                 'NORTE BOUND',
                 style: textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 1.8,
+                  letterSpacing: 1.6,
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
-                'ILOCOS NORTE · VERIFIED DISCOVERY',
-                style: textTheme.labelSmall?.copyWith(
-                  color: AppColors.mutedForest,
-                  fontSize: 9,
-                  letterSpacing: 0.7,
+              InkWell(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onOriginTap();
+                },
+                borderRadius: BorderRadius.circular(99),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        usingGps
+                            ? CupertinoIcons.location_fill
+                            : CupertinoIcons.map_pin_ellipse,
+                        size: 12,
+                        color: AppColors.terracotta,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '$originLabel ▾',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: AppColors.deepForest,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Tooltip(
           message: 'Open profile',
           child: GestureDetector(

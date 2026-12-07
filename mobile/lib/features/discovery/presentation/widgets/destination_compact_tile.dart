@@ -1,13 +1,16 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../preferences/presentation/planner_providers.dart';
 import '../../domain/destination_summary.dart';
 import 'destination_artwork.dart';
 
-class DestinationCompactTile extends StatelessWidget {
+class DestinationCompactTile extends ConsumerWidget {
   const DestinationCompactTile({
     super.key,
     required this.destination,
@@ -20,8 +23,13 @@ class DestinationCompactTile extends StatelessWidget {
   final double? width;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
+    final isPinned = ref.watch(
+      plannerProvider.select(
+        (s) => s.preferences.lockedDestinationIds.contains(destination.id),
+      ),
+    );
     final tile = AppCard(
       padding: const EdgeInsets.all(12),
       onTap: onTap,
@@ -131,12 +139,37 @@ class DestinationCompactTile extends StatelessWidget {
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 40),
-            child: Icon(
-              CupertinoIcons.chevron_right,
-              size: 14,
-              color: AppColors.mutedForest,
+          Padding(
+            padding: const EdgeInsets.only(top: 32),
+            child: IconButton(
+              tooltip: isPinned
+                  ? 'Remove from trip basket'
+                  : 'Pin to trip basket',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              style: IconButton.styleFrom(
+                backgroundColor: isPinned
+                    ? AppColors.terracotta
+                    : AppColors.skyBlueWash,
+                foregroundColor: isPinned
+                    ? AppColors.ivorySand
+                    : AppColors.deepForest,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                ref
+                    .read(plannerProvider.notifier)
+                    .toggleLockedDestination(
+                      destination.id,
+                      name: destination.name,
+                    );
+              },
+              icon: Icon(
+                isPinned ? CupertinoIcons.checkmark_alt : CupertinoIcons.plus,
+                size: 15,
+              ),
             ),
           ),
         ],

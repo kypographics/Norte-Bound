@@ -40,6 +40,7 @@ const envSchema = z.object({
   BREVO_API_KEY: z.string().trim().optional(),
   RESEND_API_KEY: z.string().trim().optional(),
   PUBLIC_BASE_URL: z.string().trim().optional(),
+  CORS_ORIGIN: z.string().trim().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

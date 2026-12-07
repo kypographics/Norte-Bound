@@ -403,7 +403,14 @@ export function scoreAndFilterDestinations(catalog, preferences) {
     const matchedTags = dest.tags.filter((t) => wantTags.has(t.slug));
     const hasTagMatch = wantTags.size === 0 || matchedTags.length > 0;
 
-    if (!hasSceneryMatch || !relatedCatMatch || !hasTagMatch) {
+    // If the traveler explicitly asked for food/culinary (e.g. "empanada and cultural site"),
+    // allow verified food_culinary venues alongside scenery/heritage matches.
+    const isRequestedFoodSpot =
+      dest.categoryCode === 'food_culinary' && wantCategories.has('food_culinary');
+    const passesScenery = hasSceneryMatch || isRequestedFoodSpot;
+    const passesTags = hasTagMatch || isRequestedFoodSpot;
+
+    if (!passesScenery || !relatedCatMatch || !passesTags) {
       filteredOut.preference += 1;
       continue;
     }
