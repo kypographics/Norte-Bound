@@ -33,6 +33,10 @@ jobs:
 
       - name: Run backend unit tests
         working-directory: backend
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-jwt-secret-placeholder-32chars-min
+          ADMIN_INVITE_CODE: ci-test-admin-invite
         run: |
           npm ci
           npm run test:unit
