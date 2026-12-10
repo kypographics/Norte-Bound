@@ -50,7 +50,7 @@ app.use(
     etag: true,
     maxAge: 0,
     setHeaders(res) {
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     },
   }),
 );

@@ -606,8 +606,6 @@ function mountDashboardShell() {
 
       <section id="kpi-strip" class="kpi-grid" aria-label="Registry summary"></section>
 
-      <section id="pin-editor-region" class="pin-editor-section" aria-label="Places and Landmarks Pin Editor"></section>
-
       <section class="toolbar-card" aria-label="Destination filters">
         <div class="toolbar-row">
           <div class="toolbar-filters">
@@ -861,7 +859,6 @@ function populateFilterDropdowns() {
 
 function renderKpiAndCatalog() {
   renderKpiStrip();
-  renderPinEditorSection(getFilteredDestinations());
   renderCatalog();
 }
 
@@ -1155,13 +1152,7 @@ async function handleCatalogAction(event) {
   if (action === 'pin-map') {
     state.mapSelectedId = dest.id;
     state.mapDraft = null;
-    state.mapAddMode = false;
-    renderPinEditorSection(getFilteredDestinations());
-    const nextDraft = ensureMapDraft(dest);
-    if (_heroMap && nextDraft) {
-      _heroMap.flyTo([nextDraft.lat, nextDraft.lon], 17, { duration: 0.55 });
-    }
-    document.getElementById('pin-editor-region')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setViewMode('map');
     return;
   }
 
@@ -2131,10 +2122,10 @@ function renderMapStudio(filtered) {
       attribution: '&copy; OpenStreetMap contributors',
     });
     _studioSatLayer = window.L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
       {
-        maxZoom: 19,
-        attribution: 'Tiles &copy; Esri',
+        maxZoom: 20,
+        attribution: '&copy; Google Hybrid',
       },
     );
 
@@ -2376,7 +2367,7 @@ function syncStudioMarkers(filtered) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
 
     const marker = window.L.marker([lat, lon], {
-      icon: makePinIcon(getPinColor(d), isActive),
+      icon: makeTeardropPinIcon(getPinColor(d), isActive),
       draggable: isActive,
       zIndexOffset: isActive ? 1000 : 0,
     });
