@@ -44,7 +44,16 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-app.use('/admin', express.static(adminWebDir));
+app.use(
+  '/admin',
+  express.static(adminWebDir, {
+    etag: true,
+    maxAge: 0,
+    setHeaders(res) {
+      res.setHeader('Cache-Control', 'no-cache');
+    },
+  }),
+);
 app.get('/reset-password', (req, res) => {
   res.sendFile(resetPasswordPage);
 });
