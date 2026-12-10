@@ -33,17 +33,17 @@ const SCENERY_KEYWORDS = {
   highland: [
     'mountain', 'highland', 'falls', 'waterfall', 'trek', 'hike', 'pine',
     'ridge', 'river', 'forest', 'cold', 'cool', 'peak', 'upland', 'bundok',
-    'talon', 'nature trail', 'dam',
+    'talon', 'nature trail', 'dam', 'bantay', 'dissuor',
   ],
   heritage_urban: [
     'church', 'heritage', 'museum', 'historic', 'history', 'spanish',
     'baroque', 'town', 'city', 'ancestral', 'landmark', 'plaza', 'bell tower',
-    'simbahan', 'shrine', 'colonial', 'unesco',
+    'simbahan', 'simbaan', 'shrine', 'colonial', 'unesco',
   ],
   rural_agro: [
     'farm', 'agri', 'agro', 'vineyard', 'rice', 'craft', 'weaving', 'pottery',
     'salt', 'village', 'community', 'honey', 'dragonfruit', 'inabel', 'damili',
-    'bugnay', 'bukid', 'eco',
+    'bugnay', 'bukid', 'taltalon', 'eco',
   ],
 };
 
@@ -51,18 +51,18 @@ const CATEGORY_KEYWORDS = {
   natural_attraction: [
     'beach', 'falls', 'waterfall', 'nature', 'dune', 'rock', 'cave',
     'mountain', 'sea', 'sunset', 'scenic', 'view', 'park', 'lake', 'cove',
-    'island', 'dagat', 'talon', 'bundok', 'lagoon',
+    'island', 'dagat', 'baybay', 'talon', 'dissuor', 'bundok', 'bantay', 'lagoon',
   ],
   heritage_cultural: [
     'church', 'heritage', 'museum', 'historic', 'history', 'shrine',
     'bell tower', 'baroque', 'colonial', 'culture', 'ancestral', 'landmark',
-    'simbahan', 'unesco',
+    'simbahan', 'simbaan', 'unesco',
   ],
   food_culinary: [
     'food', 'eat', 'restaurant', 'cafe', 'coffee', 'empanada', 'bagnet',
     'longganisa', 'dining', 'lunch', 'dinner', 'culinary', 'local dish',
-    'miki', 'biscocho', 'eatery', 'kain', 'foodtrip', 'food trip', 'pinakbet',
-    'merienda', 'kape', 'pasalubong',
+    'miki', 'biscocho', 'eatery', 'kain', 'mangan', 'kanen', 'panganen',
+    'foodtrip', 'food trip', 'pinakbet', 'merienda', 'kape', 'pasalubong',
   ],
   agro_eco_tourism: [
     'farm', 'vineyard', 'dragonfruit', 'windmill', 'wind farm', 'eco',
@@ -318,7 +318,7 @@ function deterministicExtract(prompt, lgus, tags) {
 
   // 5. Budget (only mark explicit when amount or budget tier words were stated)
   const parsedBudget = parseBudgetShorthand(lower);
-  const budgetTierLow = /cheap|budget|low[-\s]?cost|free|affordable|tipid|backpack|mura|budgetarian/i.test(lower);
+  const budgetTierLow = /cheap|budget|low[-\s]?cost|free|affordable|tipid|backpack|mura|nalaka|budgetarian/i.test(lower);
   const budgetTierHigh = /luxury|flexible|splurge|unlimited|no budget limit|kahit magkano/i.test(lower);
 
   if (parsedBudget !== null || budgetTierLow || budgetTierHigh) {
@@ -349,7 +349,7 @@ function deterministicExtract(prompt, lgus, tags) {
   // 6. Available Time (2D1N, 3D2N, days, weekend, overnight, daytrip, half-day)
   let availableDays = 1;
   const dnMatch = lower.match(/\b(\d)\s*d\s*\d\s*n\b/i);
-  const daysMatch = lower.match(/(\d+)\s*[-\s]?(?:days?|araw)\b/i);
+  const daysMatch = lower.match(/(\d+)\s*[-\s]?(?:days?|araw|aldaw)\b/i);
   if (dnMatch) {
     availableDays = Math.min(7, Math.max(1, Number(dnMatch[1])));
     explicitFields.add('days');
@@ -427,23 +427,23 @@ function deterministicExtract(prompt, lgus, tags) {
   if (groupMatch) {
     groupSize = Math.min(50, Math.max(1, Number(groupMatch[1])));
     explicitFields.add('travelers');
-  } else if (/\b(?:solo|mag-?isa|alone|by\s+myself|just\s+me)\b/i.test(lower)) {
+  } else if (/\b(?:solo|mag-?isa|maymaysa|alone|by\s+myself|just\s+me)\b/i.test(lower)) {
     groupSize = 1;
     explicitFields.add('travelers');
-  } else if (/couple|two of us|partner|jowa|date|honeymoon|dalawa\s+kami|mag-?asawa/i.test(lower)) {
+  } else if (/couple|two of us|partner|jowa|date|honeymoon|dalawa\s+kami|duw?a\s+kami|mag-?asawa/i.test(lower)) {
     groupSize = 2;
     explicitFields.add('travelers');
-  } else if (/family|barkada|pamilya|friends|tropa|squad|with\s+my\s+kids/i.test(lower)) {
+  } else if (/family|barkada|pamilya|friends|tropa|squad|gagayyem|agkakadua|with\s+my\s+kids/i.test(lower)) {
     groupSize = 4;
     explicitFields.add('travelers');
   }
 
   // 9. Transport (ONLY mark explicit if ride/transport was actually mentioned)
   let transportMode = 'motorcycle';
-  if (/commute|bus|jeep|tricycle|public\s+transport|walang\s+sasakyan/i.test(lower)) {
+  if (/commute|bus|jeep|tricycle|public\s+transport|walang\s+sasakyan|awan\s+lugan/i.test(lower)) {
     transportMode = 'publicCommute';
     explicitFields.add('transport');
-  } else if (/\b(?:car|van|suv|sedan|kotse|sasakyan)\b|by\s+drive|driving/i.test(lower)) {
+  } else if (/\b(?:car|van|suv|sedan|kotse|sasakyan|lugan)\b|by\s+drive|driving/i.test(lower)) {
     transportMode = 'privateCar';
     explicitFields.add('transport');
   } else if (/motor|scooter|magmomotor|big\s*bike/i.test(lower)) {

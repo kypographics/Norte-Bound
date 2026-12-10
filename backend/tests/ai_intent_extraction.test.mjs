@@ -117,3 +117,36 @@ test('matchNamedDestinations pins explicitly named verified landmarks and Batac 
     [10, 12],
   );
 });
+
+test('deterministicExtract understands basic Ilocano food, church, budget, and solo terms', () => {
+  const result = deterministicExtract(
+    'Maymaysa nak nga agpasyar, mangan ken simbaan diay Batac, nalaka laeng, 1 aldaw',
+    SAMPLE_LGUS,
+    [],
+  );
+
+  assert.equal(result.extracted.groupSize, 1);
+  assert.equal(result.extracted.availableDays, 1);
+  assert.equal(result.extracted.budgetLevel, 'budget');
+  assert.ok(result.extracted.categories.includes('food_culinary'));
+  assert.ok(result.extracted.categories.includes('heritage_cultural'));
+  assert.ok(result.extracted.preferredLgus.includes('batac-city'));
+  assert.ok(result.explicitFields.includes('travelers'));
+  assert.ok(result.explicitFields.includes('budget'));
+  assert.ok(result.explicitFields.includes('days'));
+});
+
+test('deterministicExtract understands basic Ilocano nature, group, and commute terms', () => {
+  const result = deterministicExtract(
+    '2 aldaw nga pasyar kadagiti gagayyem, baybay ken dissuor, awan lugan mi',
+    SAMPLE_LGUS,
+    [],
+  );
+
+  assert.equal(result.extracted.availableDays, 2);
+  assert.equal(result.extracted.groupSize, 4);
+  assert.equal(result.extracted.transportMode, 'publicCommute');
+  assert.ok(result.extracted.categories.includes('natural_attraction'));
+  assert.ok(result.extracted.preferredScenery.includes('coastal'));
+  assert.ok(result.extracted.preferredScenery.includes('highland'));
+});
