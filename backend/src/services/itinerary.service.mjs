@@ -35,6 +35,12 @@ function isStopOpenAt(dest, dayOfWeek, arrivalMin, departureMin) {
   return { ok: true, windowLabel: `Open ${schedule.openingTime}–${schedule.closingTime}` };
 }
 
+function getOpeningMinute(dest, dayOfWeek) {
+  const schedule = dest.operatingHours?.find((h) => h.dayOfWeek === dayOfWeek);
+  if (!schedule || schedule.temporarilyClosed || schedule.is24Hours) return null;
+  return toMinutes(schedule.openingTime);
+}
+
 function inferMealWindowForMinute(arrivalMin) {
   if (arrivalMin < 630) return 'breakfast';
   if (arrivalMin < 840) return 'lunch';
@@ -172,12 +178,19 @@ export async function generateFeasibleItinerary(preferences) {
           preferences.groupSize,
         );
         if (leg.distanceKm > maxDistanceKm) continue;
-        const arrival = cursorTime + leg.travelMinutes;
+        const rawArrival = cursorTime + leg.travelMinutes;
+        const openMin = getOpeningMinute(cand, dayOfWeek);
+        const waitMinutes =
+          openMin !== null && rawArrival < openMin ? openMin - rawArrival : 0;
+        // Allow waiting for opening time: always for user-pinned stops, up to 120 mins for regular stops
+        if (!cand.isLocked && waitMinutes > 120) continue;
+        const arrival = rawArrival + waitMinutes;
+
         const rawDuration = cand.recommendedDurationMinutes || 60;
         const remainingMin = dayEndMin - arrival;
         if (remainingMin < 15) continue;
         const duration =
-          maxAvailableMin < 90
+          maxAvailableMin < 90 || (cand.isLocked && rawDuration > remainingMin)
             ? Math.min(rawDuration, Math.max(15, remainingMin))
             : rawDuration;
         const departure = arrival + duration;
@@ -198,7 +211,8 @@ export async function generateFeasibleItinerary(preferences) {
         const distFromOrigin = haversineKm(routingOrigin, cand.coordinates);
         const proximityPenalty =
           Math.min(0.35, leg.distanceKm / 85) + Math.min(0.2, distFromOrigin / 140);
-        const combo = baseScore + quotaBoost - proximityPenalty;
+        const waitPenalty = cand.isLocked ? 0 : Math.min(0.25, waitMinutes / 240);
+        const combo = baseScore + quotaBoost - proximityPenalty - waitPenalty;
         if (combo > bestCostScore) {
           bestCostScore = combo;
           best = { cand, leg, arrival, departure, duration, openCheck };

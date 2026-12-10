@@ -79,12 +79,70 @@ export function classifyDestinationScenery(dest) {
 }
 
 const WEIGHTS = {
-  interest: 0.48,
-  budget: 0.16,
+  interest: 0.44,
+  budget: 0.14,
   proximity: 0.16,
-  duration: 0.06,
-  dispersal: 0.14,
+  transport: 0.08,
+  timeOfDay: 0.06,
+  dispersal: 0.12,
 };
+
+function computeTimeOfDayScore(bestTimeOfDay, startTime, endTime) {
+  if (!bestTimeOfDay) return { score: 0.75, label: null };
+  const start = toMinutes(startTime) ?? 480;
+  const end = toMinutes(endTime) ?? 1080;
+  const normalized = String(bestTimeOfDay).toLowerCase();
+
+  const windows = [
+    { key: 'morning', min: 330, max: 690, label: 'Best in morning' },
+    { key: 'midday', min: 660, max: 870, label: 'Great midday stop' },
+    { key: 'afternoon', min: 720, max: 1020, label: 'Best in afternoon' },
+    { key: 'sunset', min: 960, max: 1110, label: 'Great for sunset' },
+    { key: 'evening', min: 1050, max: 1320, label: 'Best in evening' },
+  ];
+
+  const matched = windows.filter((w) => normalized.includes(w.key));
+  if (matched.length === 0) return { score: 0.8, label: null };
+
+  for (const w of matched) {
+    const overlap = Math.min(end, w.max) - Math.max(start, w.min);
+    if (overlap >= 30) {
+      return { score: 1.0, label: w.label };
+    }
+  }
+  return { score: 0.45, label: null };
+}
+
+function computeTransportAccessScore(dest, transportMode) {
+  const road = dest.roadCondition ?? 'paved_all_weather';
+  const highway = Boolean(dest.highwayAccessible);
+
+  if (transportMode === 'publicCommute') {
+    if (road === '4x4_or_trek_required') return 0.15;
+    if (road === 'rough_patch') return highway ? 0.55 : 0.35;
+    return highway ? 1.0 : 0.72;
+  }
+
+  if (transportMode === 'motorcycle') {
+    if (road === '4x4_or_trek_required') return 0.4;
+    if (road === 'rough_patch') return 0.75;
+    return 1.0;
+  }
+
+  // privateCar
+  if (road === '4x4_or_trek_required') return 0.45;
+  if (road === 'rough_patch') return 0.78;
+  return 1.0;
+}
+
+function effectiveVisitCostPhp(dest) {
+  const base = dest.pricing?.singleVisitPerPersonCost ?? 0;
+  if (dest.categoryCode === 'food_culinary') {
+    const mealMin = dest.pricing?.estimatedMealMin ?? 0;
+    return Math.max(base, mealMin > 0 ? mealMin : 150);
+  }
+  return base;
+}
 
 const CATALOG_CACHE_TTL_MS = 60_000;
 let catalogCache = null;
@@ -353,11 +411,20 @@ export function scoreAndFilterDestinations(catalog, preferences) {
   const origin = resolveOrigin(preferences, lguByCode);
   const budgetCap = perPersonBudget(preferences);
   const excludedSet = new Set(preferences.excludedDestinationIds ?? []);
+  const lockedSet = new Set(preferences.lockedDestinationIds ?? []);
   const areaLgus = new Set(preferences.preferredLgus ?? []);
   const areaClusters = new Set(preferences.preferredClusters ?? []);
   const wantCategories = new Set(preferences.categories ?? []);
   const wantTags = new Set(preferences.interestTags ?? []);
   const wantScenery = new Set(preferences.preferredScenery ?? []);
+
+  const totalTripMinutes =
+    (Number(preferences.availableDays) || 1) *
+    (Number(preferences.availableHoursPerDay) || 8) *
+    60;
+  const isShortTrip = (Number(preferences.availableDays) || 1) === 1 && totalTripMinutes <= 240;
+  const proximityRadiusKm = isShortTrip ? 30 : 95;
+  const maxOneWayMinutes = isShortTrip ? Math.max(25, Math.round(totalTripMinutes * 0.45)) : Infinity;
 
   const filteredOut = { unverified: 0, closed: 0, budget: 0, area: 0, preference: 0 };
   const primaryMatches = [];
@@ -365,33 +432,37 @@ export function scoreAndFilterDestinations(catalog, preferences) {
 
   for (const dest of destinations) {
     if (excludedSet.has(dest.id)) continue;
+    const isLocked = lockedSet.has(dest.id);
 
     if (dest.verificationStatus !== 'verified') {
       filteredOut.unverified += 1;
       continue;
     }
 
-    if (!isOpenDuringWindow(dest.todaySchedule, preferences.startTime, preferences.endTime)) {
+    if (!isLocked && !isOpenDuringWindow(dest.todaySchedule, preferences.startTime, preferences.endTime)) {
       filteredOut.closed += 1;
       continue;
     }
 
-    if (dest.pricing.singleVisitPerPersonCost > budgetCap) {
+    const effectiveCost = effectiveVisitCostPhp(dest);
+    if (!isLocked && effectiveCost > budgetCap) {
       filteredOut.budget += 1;
       continue;
     }
 
-    if (areaLgus.size > 0 && !areaLgus.has(dest.lguCode)) {
+    if (!isLocked && areaLgus.size > 0 && !areaLgus.has(dest.lguCode)) {
       filteredOut.area += 1;
       continue;
     }
 
-    if (areaClusters.size > 0 && !areaClusters.has(dest.tourismCluster)) {
+    if (!isLocked && areaClusters.size > 0 && !areaClusters.has(dest.tourismCluster)) {
       filteredOut.area += 1;
       continue;
     }
 
-    // Strict preference alignment: exclude destinations that miss selected filters
+    // Preference alignment: locked stops always pass; interestTags act as a soft
+    // booster when categories/scenery/LGUs are already chosen (prevents profile
+    // baseline tags like "surfing" from zeroing out a Batac heritage prompt).
     const sceneryTypes = dest.sceneryTypes ?? classifyDestinationScenery(dest);
     const matchedScenery = [...wantScenery].filter((s) => sceneryTypes.includes(s));
     const hasSceneryMatch = wantScenery.size === 0 || matchedScenery.length > 0;
@@ -402,21 +473,24 @@ export function scoreAndFilterDestinations(catalog, preferences) {
 
     const matchedTags = dest.tags.filter((t) => wantTags.has(t.slug));
     const hasTagMatch = wantTags.size === 0 || matchedTags.length > 0;
+    const hardGateTags =
+      wantTags.size > 0 && wantCategories.size === 0 && wantScenery.size === 0 && areaLgus.size === 0;
 
     // If the traveler explicitly asked for food/culinary (e.g. "empanada and cultural site"),
     // allow verified food_culinary venues alongside scenery/heritage matches.
     const isRequestedFoodSpot =
       dest.categoryCode === 'food_culinary' && wantCategories.has('food_culinary');
-    const passesScenery = hasSceneryMatch || isRequestedFoodSpot;
-    const passesTags = hasTagMatch || isRequestedFoodSpot;
+    const passesScenery = isLocked || hasSceneryMatch || isRequestedFoodSpot;
+    const passesTags = isLocked || !hardGateTags || hasTagMatch || isRequestedFoodSpot;
+    const passesCat = isLocked || relatedCatMatch;
 
-    if (!passesScenery || !relatedCatMatch || !passesTags) {
+    if (!passesScenery || !passesCat || !passesTags) {
       filteredOut.preference += 1;
       continue;
     }
 
     // Score components in [0, 1]
-    const catMatch = wantCategories.size === 0 ? 0.65 : directCatMatch ? 1.0 : 0.45;
+    const catMatch = isLocked ? 1.0 : wantCategories.size === 0 ? 0.65 : directCatMatch ? 1.0 : 0.45;
     const tagMatch =
       wantTags.size === 0
         ? wantCategories.size > 0
@@ -424,12 +498,14 @@ export function scoreAndFilterDestinations(catalog, preferences) {
             ? 1.0
             : 0.55
           : 0.6
-        : Math.min(1, matchedTags.length / Math.min(3, wantTags.size));
-    const sceneryMatch = wantScenery.size === 0 ? 0.6 : 1.0;
+        : matchedTags.length > 0
+          ? Math.min(1, 0.55 + (matchedTags.length / Math.min(3, wantTags.size)) * 0.45)
+          : 0.4;
+    const sceneryMatch = wantScenery.size === 0 ? 0.6 : matchedScenery.length > 0 ? 1.0 : 0.55;
     const sInterest = Number((catMatch * 0.5 + tagMatch * 0.25 + sceneryMatch * 0.25).toFixed(4));
 
     const sBudget = Number.isFinite(budgetCap) && budgetCap > 0
-      ? Math.max(0, Math.min(1, 1 - dest.pricing.singleVisitPerPersonCost / Math.max(budgetCap, 1)))
+      ? Math.max(0, Math.min(1, 1 - effectiveCost / Math.max(budgetCap, 1)))
       : 1.0;
 
     const scoringOrigin = origin.gatewayCoordinates ?? origin.coordinates;
@@ -440,10 +516,20 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       preferences.transportMode,
       preferences.groupSize,
     );
-    const sProximity = Number(Math.max(0.05, 1 - Math.min(leg.distanceKm, 90) / 95).toFixed(4));
+    if (!isLocked && leg.travelMinutes > maxOneWayMinutes) {
+      filteredOut.area += 1;
+      continue;
+    }
 
-    const targetVisitMax = preferences.pacing === 'relaxed' ? 120 : preferences.pacing === 'packed' ? 75 : 95;
-    const sDuration = dest.recommendedDurationMinutes <= targetVisitMax ? 1.0 : 0.65;
+    const sProximity = Number(
+      Math.max(0.05, 1 - Math.min(leg.distanceKm, proximityRadiusKm - 2) / proximityRadiusKm).toFixed(4),
+    );
+
+    const sTransport = Number(
+      computeTransportAccessScore(dest, preferences.transportMode).toFixed(4),
+    );
+    const tod = computeTimeOfDayScore(dest.bestTimeOfDay, preferences.startTime, preferences.endTime);
+    const sTimeOfDay = Number(tod.score.toFixed(4));
 
     const sDispersal = Number(
       Math.min(
@@ -454,17 +540,20 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       ).toFixed(4),
     );
 
-    const sTotal = Number(
-      (
-        WEIGHTS.interest * sInterest +
-        WEIGHTS.budget * sBudget +
-        WEIGHTS.proximity * sProximity +
-        WEIGHTS.duration * sDuration +
-        WEIGHTS.dispersal * sDispersal
-      ).toFixed(4),
-    );
+    const rawTotal =
+      WEIGHTS.interest * sInterest +
+      WEIGHTS.budget * sBudget +
+      WEIGHTS.proximity * sProximity +
+      WEIGHTS.transport * sTransport +
+      WEIGHTS.timeOfDay * sTimeOfDay +
+      WEIGHTS.dispersal * sDispersal +
+      (isLocked ? 0.12 : 0);
+    const sTotal = Number(Math.min(0.99, rawTotal).toFixed(4));
 
     const reasons = [];
+    if (isLocked) {
+      reasons.push('Pinned by you');
+    }
     if (wantCategories.has(dest.categoryCode)) {
       reasons.push(`Matches ${dest.categoryName}`);
     } else if (matchedCatTags.length > 0) {
@@ -475,6 +564,9 @@ export function scoreAndFilterDestinations(catalog, preferences) {
     if (matchedScenery.length > 0 && SCENERY_LABELS[matchedScenery[0]]) {
       reasons.push(SCENERY_LABELS[matchedScenery[0]]);
     }
+    if (tod.label && reasons.length < 3) {
+      reasons.push(tod.label);
+    }
     if (dest.todaySchedule?.is24Hours) {
       reasons.push('Open 24 hours');
     } else if (dest.todaySchedule?.openingTime) {
@@ -484,7 +576,7 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       reasons.push(dest.isCommunityBased ? `Community spot in ${dest.lguName}` : `Hidden gem in ${dest.lguName}`);
     }
     if (reasons.length < 2) {
-      reasons.push(dest.pricing.isFree ? 'Free entry' : `₱${Math.round(dest.pricing.singleVisitPerPersonCost)} entry fits budget`);
+      reasons.push(dest.pricing.isFree ? 'Free entry' : `₱${Math.round(effectiveCost)} est. fits budget`);
     }
 
     const scored = {
@@ -495,7 +587,8 @@ export function scoreAndFilterDestinations(catalog, preferences) {
         interest: sInterest,
         budget: Number(sBudget.toFixed(4)),
         proximity: sProximity,
-        duration: sDuration,
+        transport: sTransport,
+        timeOfDay: sTimeOfDay,
         dispersal: sDispersal,
       },
       distanceKm: leg.distanceKm,
@@ -503,7 +596,7 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       explanationReasons: reasons.slice(0, 2),
     };
 
-    if (directCatMatch) {
+    if (isLocked || directCatMatch) {
       primaryMatches.push(scored);
     } else {
       relatedMatches.push(scored);
