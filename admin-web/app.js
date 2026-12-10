@@ -96,7 +96,8 @@ const state = {
     : 'table',
   mapSelectedId: null,
   mapDraft: null,
-  mapLayer: 'street',
+  mapLayer: 'satellite',
+  mapAddMode: false,
   pendingStatusIds: new Set(),
   modal: null,
   deleteModal: null,
@@ -605,6 +606,8 @@ function mountDashboardShell() {
 
       <section id="kpi-strip" class="kpi-grid" aria-label="Registry summary"></section>
 
+      <section id="pin-editor-region" class="pin-editor-section" aria-label="Places and Landmarks Pin Editor"></section>
+
       <section class="toolbar-card" aria-label="Destination filters">
         <div class="toolbar-row">
           <div class="toolbar-filters">
@@ -858,6 +861,7 @@ function populateFilterDropdowns() {
 
 function renderKpiAndCatalog() {
   renderKpiStrip();
+  renderPinEditorSection(getFilteredDestinations());
   renderCatalog();
 }
 
@@ -1151,7 +1155,13 @@ async function handleCatalogAction(event) {
   if (action === 'pin-map') {
     state.mapSelectedId = dest.id;
     state.mapDraft = null;
-    setViewMode('map');
+    state.mapAddMode = false;
+    renderPinEditorSection(getFilteredDestinations());
+    const nextDraft = ensureMapDraft(dest);
+    if (_heroMap && nextDraft) {
+      _heroMap.flyTo([nextDraft.lat, nextDraft.lon], 17, { duration: 0.55 });
+    }
+    document.getElementById('pin-editor-region')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
 
@@ -1234,7 +1244,7 @@ function buildDefaultHours(existingSlots = []) {
   });
 }
 
-function openCreateModal() {
+function openCreateModal(prefill = {}) {
   const defaultLgu = state.lgus[0]?.code || 'laoag-city';
   const defaultCategory = state.categories[0]?.code || 'heritage';
 
@@ -1257,9 +1267,9 @@ function openCreateModal() {
       image_url: '',
       description: '',
       historical_background: '',
-      address: '',
-      latitude: 18.1987,
-      longitude: 120.5936,
+      address: prefill.address || '',
+      latitude: Number.isFinite(Number(prefill.latitude)) ? Number(prefill.latitude) : 18.1987,
+      longitude: Number.isFinite(Number(prefill.longitude)) ? Number(prefill.longitude) : 120.5936,
       source_name: '',
       source_type: 'lgu_official',
       pricing: {
@@ -2446,4 +2456,386 @@ async function saveMapStudioPin(dest) {
     showToast(err.message || 'Unable to save pin location.', 'error');
     updateMapStudioInspectorAndPins(getFilteredDestinations());
   }
+}
+
+
+/* ==========================================================================
+   Always-Visible Places & Landmarks Pin Editor (Satellite Hybrid)
+   ========================================================================== */
+
+let _heroMap = null;
+let _heroMarkersLayer = null;
+let _heroSatLayer = null;
+let _heroStreetLayer = null;
+
+function makeTeardropPinIcon(color, isActive) {
+  const w = isActive ? 34 : 24;
+  const h = isActive ? 44 : 32;
+  const fill = isActive ? '#DC2626' : color;
+  const stroke = '#FAF4EC';
+  return window.L.divIcon({
+    className: '',
+    html: `
+      <svg width="${w}" height="${h}" viewBox="0 0 28 38" fill="none" xmlns="http://www.w3.org/2000/svg"
+           style="filter: drop-shadow(0 3px 6px rgba(9,32,8,0.45));">
+        <path d="M14 1.5C7.1 1.5 1.5 7.1 1.5 14C1.5 23.2 14 36.5 14 36.5C14 36.5 26.5 23.2 26.5 14C26.5 7.1 20.9 1.5 14 1.5Z"
+              fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+        <circle cx="14" cy="13.5" r="4.8" fill="#FAF4EC"/>
+      </svg>
+    `,
+    iconSize: [w, h],
+    iconAnchor: [w / 2, h],
+    tooltipAnchor: [0, -h + 4],
+  });
+}
+
+function renderPinEditorSection(filtered) {
+  const container = document.getElementById('pin-editor-region');
+  if (!container) return;
+
+  if (!window.L) {
+    container.innerHTML = `
+      <div class="pin-editor-head">
+        <div>
+          <h3 class="pin-editor-head__title">Places &amp; Landmarks Pin Editor</h3>
+          <p class="pin-editor-head__sub">Loading interactive Satellite map…</p>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const totalCount = state.destinations.length;
+  const showingCount = filtered.length;
+  const selected = filtered.find((d) => d.id === state.mapSelectedId) || null;
+  const draft = selected ? ensureMapDraft(selected) : null;
+
+  const alreadyMounted = Boolean(_heroMap && document.getElementById('nb-hero-map'));
+  if (!alreadyMounted) {
+    if (_heroMap) {
+      _heroMap.remove();
+      _heroMap = null;
+    }
+
+    container.innerHTML = `
+      <div class="pin-editor-head">
+        <div>
+          <h3 class="pin-editor-head__title">Places &amp; Landmarks Pin Editor</h3>
+          <p class="pin-editor-head__sub">
+            Fix misplaced addresses or add missing Ilocos Norte sites &amp; food spots on Satellite view. Changes sync instantly to all traveler apps.
+          </p>
+        </div>
+        <div class="pin-editor-head__actions">
+          <button type="button" id="hero-reload-db-btn" class="btn btn-secondary btn-sm">↻ Reload DB</button>
+          <button type="button" id="hero-add-pin-btn" class="btn btn-primary btn-sm">+ Add Place Pin</button>
+        </div>
+      </div>
+
+      <div class="pin-editor-map-wrap">
+        <div id="hero-map-pill" class="pin-editor-pill"></div>
+        <button type="button" id="hero-layer-toggle" class="pin-editor-layer-btn">Streets</button>
+        <div id="nb-hero-map" class="pin-editor-map"></div>
+      </div>
+
+      <div class="pin-editor-legend-row">
+        <form id="hero-map-search-form" class="map-studio__search-form" style="max-width:440px;">
+          <input
+            type="search"
+            id="hero-map-search-input"
+            placeholder="Jump map to landmark, barangay, or eatery in Ilocos Norte…"
+          />
+          <button type="submit" class="btn btn-secondary btn-sm">Find on Map</button>
+        </form>
+        <div class="map-studio__legend">
+          <span><i class="map-studio__dot" style="background:#092008"></i>Sites / Nature</span>
+          <span><i class="map-studio__dot" style="background:#E27D5A"></i>Food</span>
+          <span><i class="map-studio__dot" style="background:#1D4ED8"></i>Heritage</span>
+          <span><i class="map-studio__dot" style="background:#D97706"></i>Unverified</span>
+          <span><i class="map-studio__dot" style="background:#DC2626"></i>Selected</span>
+        </div>
+      </div>
+
+      <div id="hero-pin-editor-bar"></div>
+    `;
+
+    const mapEl = document.getElementById('nb-hero-map');
+    _heroMap = window.L.map(mapEl, {
+      center: [18.1989, 120.5936],
+      zoom: 11,
+      zoomControl: false,
+    });
+    window.L.control.zoom({ position: 'bottomright' }).addTo(_heroMap);
+
+    // Satellite Hybrid (with road names, barangays, and business labels)
+    _heroSatLayer = window.L.tileLayer(
+      'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+      { maxZoom: 20, attribution: '&copy; Google Hybrid' },
+    );
+    _heroStreetLayer = window.L.tileLayer(
+      'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
+    );
+
+    if (state.mapLayer === 'street') {
+      _heroStreetLayer.addTo(_heroMap);
+    } else {
+      _heroSatLayer.addTo(_heroMap);
+    }
+
+    _heroMarkersLayer = window.L.layerGroup().addTo(_heroMap);
+
+    // Click anywhere on map: Add Place Pin OR move selected pin
+    _heroMap.on('click', (evt) => {
+      const lat = Number(evt.latlng.lat.toFixed(6));
+      const lon = Number(evt.latlng.lng.toFixed(6));
+
+      if (state.mapAddMode) {
+        state.mapAddMode = false;
+        renderPinEditorSection(getFilteredDestinations());
+        openCreateModal({ latitude: lat, longitude: lon });
+        showToast(`Pinned new spot at ${lat}, ${lon}. Fill in details & Save.`);
+        return;
+      }
+
+      if (state.mapSelectedId && state.mapDraft) {
+        state.mapDraft.lat = lat;
+        state.mapDraft.lon = lon;
+        state.mapDraft.dirty = true;
+        updateHeroPinEditorUi(getFilteredDestinations());
+        return;
+      }
+
+      // If nothing selected yet, tapping the map opens Create Modal at that coordinate!
+      openCreateModal({ latitude: lat, longitude: lon });
+    });
+
+    document.getElementById('hero-reload-db-btn')?.addEventListener('click', () => {
+      loadDestinations();
+    });
+
+    document.getElementById('hero-add-pin-btn')?.addEventListener('click', () => {
+      state.mapAddMode = !state.mapAddMode;
+      if (state.mapAddMode) {
+        showToast('Tap anywhere on the Satellite map to drop a new place pin.');
+      }
+      updateHeroPinEditorUi(getFilteredDestinations());
+    });
+
+    document.getElementById('hero-layer-toggle')?.addEventListener('click', () => {
+      if (!_heroMap) return;
+      if (state.mapLayer === 'satellite') {
+        state.mapLayer = 'street';
+        _heroMap.removeLayer(_heroSatLayer);
+        _heroStreetLayer.addTo(_heroMap);
+      } else {
+        state.mapLayer = 'satellite';
+        _heroMap.removeLayer(_heroStreetLayer);
+        _heroSatLayer.addTo(_heroMap);
+      }
+      updateHeroPinEditorUi(getFilteredDestinations());
+    });
+
+    document.getElementById('hero-map-search-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('hero-map-search-input');
+      const query = input?.value?.trim();
+      if (!query) return;
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+          `${query}, Ilocos Norte, Philippines`,
+        )}`;
+        const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+        const results = await resp.json();
+        if (!Array.isArray(results) || results.length === 0) {
+          showToast(`No map match found for "${query}" in Ilocos Norte.`, 'error');
+          return;
+        }
+        const hit = results[0];
+        const lat = Number(Number(hit.lat).toFixed(6));
+        const lon = Number(Number(hit.lon).toFixed(6));
+        _heroMap?.flyTo([lat, lon], 17, { duration: 0.6 });
+        if (state.mapDraft) {
+          state.mapDraft.lat = lat;
+          state.mapDraft.lon = lon;
+          state.mapDraft.dirty = true;
+          updateHeroPinEditorUi(getFilteredDestinations());
+          showToast(`Moved pin to "${hit.display_name.split(',')[0]}". Click Save Pin to confirm.`);
+        }
+      } catch {
+        showToast('Map search failed. Try panning or dragging the pin manually.', 'error');
+      }
+    });
+  }
+
+  updateHeroPinEditorUi(filtered);
+}
+
+function updateHeroPinEditorUi(filtered) {
+  const totalCount = state.destinations.length;
+  const showingCount = filtered.length;
+  const selected = filtered.find((d) => d.id === state.mapSelectedId) || null;
+  const draft = selected ? ensureMapDraft(selected) : null;
+
+  const pillEl = document.getElementById('hero-map-pill');
+  if (pillEl) {
+    pillEl.className = `pin-editor-pill${state.mapAddMode ? ' pin-editor-pill--add' : ''}`;
+    pillEl.textContent = state.mapAddMode
+      ? 'Click anywhere on map to drop a new place pin…'
+      : selected
+      ? `Editing "${selected.name}" · Drag red pin or click map to move · Showing ${showingCount} of ${totalCount} places`
+      : `Tap any pin to edit, or tap map to add · Showing ${showingCount} of ${totalCount} places`;
+  }
+
+  const layerBtn = document.getElementById('hero-layer-toggle');
+  if (layerBtn) {
+    layerBtn.textContent = state.mapLayer === 'satellite' ? 'Streets' : 'Satellite';
+  }
+
+  const addBtn = document.getElementById('hero-add-pin-btn');
+  if (addBtn) {
+    addBtn.textContent = state.mapAddMode ? 'Cancel Add Pin' : '+ Add Place Pin';
+  }
+
+  // Render markers
+  if (_heroMap && _heroMarkersLayer) {
+    _heroMarkersLayer.clearLayers();
+    for (const d of filtered) {
+      const isActive = selected && d.id === selected.id;
+      const lat = isActive && draft ? draft.lat : Number(d.coordinates?.latitude);
+      const lon = isActive && draft ? draft.lon : Number(d.coordinates?.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+      const marker = window.L.marker([lat, lon], {
+        icon: makeTeardropPinIcon(getPinColor(d), isActive),
+        draggable: Boolean(isActive),
+        zIndexOffset: isActive ? 1000 : 0,
+      });
+
+      marker.bindTooltip(`${d.name} · ${d.lgu?.name || ''}`, { direction: 'top' });
+
+      if (isActive) {
+        marker.on('dragend', () => {
+          const pos = marker.getLatLng();
+          if (state.mapDraft) {
+            state.mapDraft.lat = Number(pos.lat.toFixed(6));
+            state.mapDraft.lon = Number(pos.lng.toFixed(6));
+            state.mapDraft.dirty = true;
+            updateHeroPinEditorUi(getFilteredDestinations());
+          }
+        });
+      } else {
+        marker.on('click', () => {
+          state.mapSelectedId = d.id;
+          state.mapDraft = null;
+          state.mapAddMode = false;
+          const nextDraft = ensureMapDraft(d);
+          if (_heroMap && nextDraft) {
+            _heroMap.flyTo([nextDraft.lat, nextDraft.lon], 17, { duration: 0.5 });
+          }
+          updateHeroPinEditorUi(getFilteredDestinations());
+        });
+      }
+
+      marker.addTo(_heroMarkersLayer);
+    }
+  }
+
+  // Render inline editor bar when a pin is selected
+  const barEl = document.getElementById('hero-pin-editor-bar');
+  if (!barEl) return;
+  if (!selected || !draft) {
+    barEl.innerHTML = '';
+    return;
+  }
+
+  const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${draft.lat},${draft.lon}`;
+  barEl.innerHTML = `
+    <div class="pin-editor-bar">
+      <div class="pin-editor-bar__meta">
+        <div class="pin-editor-bar__name">${escapeHtml(selected.name)}</div>
+        <div class="pin-editor-bar__sub">
+          ${escapeHtml(selected.lgu?.name || '')} · ${escapeHtml(selected.category?.name || '')}
+          · <a href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
+        </div>
+      </div>
+
+      <div class="map-studio__field">
+        <label for="hero-lat">Latitude</label>
+        <input id="hero-lat" class="num" type="number" step="0.000001" value="${draft.lat}" />
+      </div>
+
+      <div class="map-studio__field">
+        <label for="hero-lon">Longitude</label>
+        <input id="hero-lon" class="num" type="number" step="0.000001" value="${draft.lon}" />
+      </div>
+
+      <div class="map-studio__field">
+        <label for="hero-addr">Verified Address</label>
+        <input id="hero-addr" type="text" value="${escapeHtml(draft.address)}" placeholder="Street / Barangay, Municipality, Ilocos Norte" />
+      </div>
+
+      <div class="pin-editor-bar__btns">
+        <button type="button" id="hero-geocode-btn" class="btn btn-secondary btn-sm">Auto-fill</button>
+        <button type="button" id="hero-save-btn" class="btn btn-primary btn-sm"${draft.saving ? ' disabled' : ''}>
+          ${draft.saving ? 'Saving…' : 'Save Pin'}
+        </button>
+        <button type="button" id="hero-clear-sel-btn" class="btn btn-ghost btn-sm" title="Close editor">✕</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('hero-lat')?.addEventListener('change', (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && state.mapDraft) {
+      state.mapDraft.lat = Number(v.toFixed(6));
+      state.mapDraft.dirty = true;
+      _heroMap?.panTo([state.mapDraft.lat, state.mapDraft.lon]);
+      updateHeroPinEditorUi(getFilteredDestinations());
+    }
+  });
+  document.getElementById('hero-lon')?.addEventListener('change', (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && state.mapDraft) {
+      state.mapDraft.lon = Number(v.toFixed(6));
+      state.mapDraft.dirty = true;
+      _heroMap?.panTo([state.mapDraft.lat, state.mapDraft.lon]);
+      updateHeroPinEditorUi(getFilteredDestinations());
+    }
+  });
+  document.getElementById('hero-addr')?.addEventListener('input', (e) => {
+    if (state.mapDraft) {
+      state.mapDraft.address = e.target.value;
+      state.mapDraft.dirty = true;
+    }
+  });
+  document.getElementById('hero-geocode-btn')?.addEventListener('click', async () => {
+    if (!state.mapDraft) return;
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${state.mapDraft.lat}&lon=${state.mapDraft.lon}`;
+      const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+      const data = await resp.json();
+      if (data?.display_name) {
+        const clean = data.display_name
+          .replace(/,\s*Ilocos Region,\s*Philippines$/i, ', Ilocos Norte')
+          .replace(/,\s*Philippines$/i, '');
+        state.mapDraft.address = clean;
+        state.mapDraft.dirty = true;
+        const addrEl = document.getElementById('hero-addr');
+        if (addrEl) addrEl.value = clean;
+        showToast('Address auto-filled from map pin.');
+      } else {
+        showToast('No street address found for this exact coordinate.', 'error');
+      }
+    } catch {
+      showToast('Could not reach reverse-geocoding service.', 'error');
+    }
+  });
+  document.getElementById('hero-save-btn')?.addEventListener('click', () => {
+    saveMapStudioPin(selected);
+  });
+  document.getElementById('hero-clear-sel-btn')?.addEventListener('click', () => {
+    state.mapSelectedId = null;
+    state.mapDraft = null;
+    updateHeroPinEditorUi(getFilteredDestinations());
+  });
 }
