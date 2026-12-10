@@ -1034,7 +1034,7 @@ class _FestivalsAndAdvisoriesStrip extends StatelessWidget {
     (
       'FEBRUARY · PROVINCE-WIDE',
       'Tan-ok ni Ilocano',
-      'Festival of festivals gathering all 22 LGUs.',
+      'Festival of festivals gathering all 23 LGUs.',
       false,
     ),
     (

@@ -599,10 +599,10 @@ class _ProfileViewState extends ConsumerState<_ProfileView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('22-LGU Stamp Passport', style: textTheme.titleLarge),
+                    Text('23-LGU Stamp Passport', style: textTheme.titleLarge),
                     const SizedBox(height: 2),
                     Text(
-                      '${stamped.length} / 22 LGUs explored across 4 circuits',
+                      '${stamped.length} / 23 LGUs explored across 4 circuits',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.mutedForest,
                         fontFeatures: AppTypography.tabularFigures,

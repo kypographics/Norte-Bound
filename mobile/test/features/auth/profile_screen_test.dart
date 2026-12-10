@@ -74,8 +74,8 @@ void main() {
     expect(find.text('TOURIST'), findsOneWidget);
     expect(find.text('My Trips & Saved Places'), findsOneWidget);
     expect(find.text('1 saved plan · 0 favorites'), findsOneWidget);
-    expect(find.text('22-LGU Stamp Passport'), findsOneWidget);
-    expect(find.text('0 / 22 LGUs explored across 4 circuits'), findsOneWidget);
+    expect(find.text('23-LGU Stamp Passport'), findsOneWidget);
+    expect(find.text('0 / 23 LGUs explored across 4 circuits'), findsOneWidget);
     await tester.ensureVisible(find.text('Travel baseline'));
     await tester.pumpAndSettle();
     expect(find.text('Travel baseline'), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
   ) async {
     await _pumpProfile(tester, testTourist);
 
-    expect(find.text('22-LGU Stamp Passport'), findsOneWidget);
+    expect(find.text('23-LGU Stamp Passport'), findsOneWidget);
     expect(find.text('NORTHERN COAST'), findsOneWidget);
     expect(find.text('Adams'), findsOneWidget);
   });

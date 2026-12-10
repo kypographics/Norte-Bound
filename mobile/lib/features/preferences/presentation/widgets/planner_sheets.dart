@@ -327,7 +327,7 @@ class _OriginPickerSheetState extends State<OriginPickerSheet> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                     child: Text(
-                      'INSIDE ILOCOS NORTE (22 LGUS)',
+                      'INSIDE ILOCOS NORTE (23 LGUS)',
                       style: textTheme.labelSmall?.copyWith(
                         color: AppColors.mutedForest,
                         letterSpacing: 1.0,

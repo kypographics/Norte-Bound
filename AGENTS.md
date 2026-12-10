@@ -6,7 +6,7 @@ This file defines the permanent engineering standards, architectural guardrails,
 
 ## 1. Project Overview
 
-**NORTE BOUND** is an AI-assisted, context-aware tourism recommendation and dynamic itinerary planning system covering all **22 Local Government Units (LGUs)** (20 municipalities and 2 component cities) of **Ilocos Norte, Philippines**.
+**NORTE BOUND** is an AI-assisted, context-aware tourism recommendation and dynamic itinerary planning system covering all **23 Local Government Units (LGUs)** (21 municipalities and 2 component cities) of **Ilocos Norte, Philippines**.
 
 The system combines deterministic multi-criteria recommendation scoring, time-window itinerary scheduling, and interactive mapping with bounded natural-language preference extraction via Google Gemini.
 

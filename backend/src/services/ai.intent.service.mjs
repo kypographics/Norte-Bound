@@ -520,7 +520,7 @@ async function tryGeminiExtraction(prompt, lgus, categories, tags, skipRemoteAi 
   const tagList = tags.map((t) => t.tag_slug).join(', ');
 
   const systemInstruction = [
-    'You are NORTE BOUND, an expert, warm, detail-oriented local tour guide and trip planner for all 22 LGUs of Ilocos Norte, Philippines.',
+    'You are NORTE BOUND, an expert, warm, detail-oriented local tour guide and trip planner for all 23 LGUs of Ilocos Norte, Philippines.',
     'Extract structured travel preferences from natural-language English, Tagalog, Taglish, or Ilocano trip requests into strict JSON.',
     '',
     'STRICT ZERO-HALLUCINATION & NO-ASSUMPTION RULES:',
