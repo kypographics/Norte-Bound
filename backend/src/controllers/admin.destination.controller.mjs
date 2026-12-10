@@ -1,6 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   createDestination as createDestinationRecord,
   deleteDestination as deleteDestinationRecord,
@@ -97,56 +94,6 @@ async function fetchDestinationDetail(slug) {
     result.operatingHours,
     result.tags,
   );
-}
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOADS_DIR = path.resolve(__dirname, '../../public/uploads');
-
-export async function uploadDestinationPhoto(req, res, next) {
-  try {
-    const { dataUrl, filename } = req.body ?? {};
-    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'INVALID_IMAGE', message: 'Please provide a valid image file.' },
-      });
-    }
-
-    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
-    if (!match) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'UNSUPPORTED_IMAGE_FORMAT', message: 'Only PNG, JPEG, or WebP images are supported.' },
-      });
-    }
-
-    const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-    const buffer = Buffer.from(match[2], 'base64');
-    if (buffer.length > 5 * 1024 * 1024) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'IMAGE_TOO_LARGE', message: 'Image must be 5 MB or smaller.' },
-      });
-    }
-
-    await fs.mkdir(UPLOADS_DIR, { recursive: true });
-    const base = String(filename || 'photo')
-      .replace(/\.[^.]+$/, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'photo';
-    const storedName = `${base}-${Date.now()}.${ext}`;
-    await fs.writeFile(path.join(UPLOADS_DIR, storedName), buffer);
-
-    const origin = `${req.protocol}://${req.get('host')}`;
-    return res.status(201).json({
-      success: true,
-      data: { url: `${origin}/uploads/${storedName}` },
-    });
-  } catch (error) {
-    return next(error);
-  }
 }
 
 export async function createDestination(req, res, next) {

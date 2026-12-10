@@ -184,3 +184,17 @@ test('food_culinary venues respect estimatedMealMin against tight budgets', () =
   });
   assert.equal(res.viable.length, 0);
 });
+
+
+test('negative constraints exclude churches and easyAccessOnly excludes 4x4/trek spots', () => {
+  const res = scoreAndFilterDestinations(makeCatalog(), {
+    originLguCode: 'batac-city',
+    excludedCategories: ['heritage_cultural'],
+    easyAccessOnly: true,
+    transportMode: 'privateCar',
+    availableDays: 1,
+    availableHoursPerDay: 8,
+  });
+  assert.ok(res.viable.every((d) => d.categoryCode !== 'heritage_cultural'));
+  assert.ok(res.viable.every((d) => d.roadCondition !== '4x4_or_trek_required'));
+});

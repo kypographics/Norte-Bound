@@ -514,6 +514,11 @@ class PlannerNotifier extends Notifier<PlannerState> {
           ...cur.lockedDestinationIds,
           ...result.matchedDestinations.keys,
         }.toList(),
+        excludedCategories: ext.excludedCategories.isNotEmpty
+            ? {...cur.excludedCategories, ...ext.excludedCategories}.toList()
+            : cur.excludedCategories,
+        avoidCrowds: ext.avoidCrowds || cur.avoidCrowds,
+        easyAccessOnly: ext.easyAccessOnly || cur.easyAccessOnly,
       );
       if (result.matchedDestinations.isNotEmpty) {
         state = state.copyWith(
