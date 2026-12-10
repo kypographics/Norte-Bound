@@ -4,6 +4,7 @@ import {
   removeDestination,
   updateDestination,
   updateStatus,
+  uploadDestinationPhoto,
 } from '../controllers/admin.destination.controller.mjs';
 import { requireRole, verifyToken } from '../middlewares/auth.mjs';
 import { validate } from '../middlewares/validate.mjs';
@@ -17,6 +18,7 @@ const router = Router();
 
 router.use(verifyToken, requireRole('admin'));
 
+router.post('/upload-photo', uploadDestinationPhoto);
 router.post('/', validate(createDestinationSchema), createDestination);
 router.put('/:id', validate(updateDestinationSchema), updateDestination);
 router.patch('/:id/status', validate(updateDestinationStatusSchema), updateStatus);

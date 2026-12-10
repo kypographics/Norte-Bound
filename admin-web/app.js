@@ -112,6 +112,21 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+function normalizePhotoUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  // Convert Google Drive share links to fast direct CDN image URLs
+  const fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (fileMatch) {
+    return `https://lh3.googleusercontent.com/d/${fileMatch[1]}=w1600`;
+  }
+  const openMatch = trimmed.match(/drive\.google\.com\/(?:open|uc)\?[^#]*[?&]?id=([a-zA-Z0-9_-]+)/i);
+  if (openMatch) {
+    return `https://lh3.googleusercontent.com/d/${openMatch[1]}=w1600`;
+  }
+  return trimmed;
+}
+
 function slugify(value) {
   return String(value ?? '')
     .toLowerCase()
@@ -1493,17 +1508,21 @@ function renderDestinationModal() {
 
               <div class="photo-input-row">
                 <div class="field">
-                  <label for="f-image-url" class="field-label">Photo URL (Wikimedia / Verified HTTPS)</label>
+                  <label for="f-image-url" class="field-label">Photo URL (Google Drive link / HTTPS / Local Upload)</label>
                   <input
-                    type="url"
+                    type="text"
                     id="f-image-url"
                     name="image_url"
                     class="input"
                     maxlength="1000"
-                    placeholder="https://thumb.wikimedia.org/..."
+                    placeholder="Paste Google Drive share link or HTTPS image URL…"
                     value="${escapeHtml(form.image_url)}"
                   />
-                  <span class="field-hint">Shown across Explore cards, Planner previews, and Curator Portal.</span>
+                  <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                    <input type="file" id="f-photo-file" accept="image/png,image/jpeg,image/webp" hidden />
+                    <button type="button" id="f-photo-upload-btn" class="btn btn-secondary btn-sm">Upload Local Photo</button>
+                    <span class="field-hint" style="margin:0;">Google Drive links (set to &ldquo;Anyone with link&rdquo;) auto-convert for the mobile app.</span>
+                  </div>
                 </div>
                 <div id="photo-preview-box" class="photo-preview">
                   ${
@@ -1728,21 +1747,64 @@ function renderDestinationModal() {
 
   const imageInput = document.getElementById('f-image-url');
   const previewBox = document.getElementById('photo-preview-box');
-  imageInput?.addEventListener('input', () => {
-    const val = imageInput.value.trim();
+  const renderPhotoPreview = (raw) => {
+    const normalized = normalizePhotoUrl(raw);
+    if (imageInput && normalized !== raw.trim()) {
+      imageInput.value = normalized;
+      showToast('Converted Google Drive link to direct photo URL.');
+    }
     if (!previewBox) return;
-    if (!val) {
+    if (!normalized) {
       previewBox.textContent = 'No photo';
       return;
     }
     const img = document.createElement('img');
-    img.src = val;
+    img.src = normalized;
     img.alt = 'Preview';
     img.addEventListener('error', () => {
       previewBox.textContent = 'Invalid URL';
     });
     previewBox.innerHTML = '';
     previewBox.appendChild(img);
+  };
+  imageInput?.addEventListener('input', () => renderPhotoPreview(imageInput.value));
+
+  const fileInput = document.getElementById('f-photo-file');
+  const uploadBtn = document.getElementById('f-photo-upload-btn');
+  uploadBtn?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Please choose an image 5 MB or smaller.', 'error');
+      return;
+    }
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = 'Uploading…';
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await apiRequest('/admin/destinations/upload-photo', {
+        method: 'POST',
+        body: JSON.stringify({ filename: file.name, dataUrl }),
+      });
+      const uploadedUrl = res?.data?.url;
+      if (uploadedUrl && imageInput) {
+        imageInput.value = uploadedUrl;
+        renderPhotoPreview(uploadedUrl);
+        showToast('Local photo uploaded. Click Save to apply.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Unable to upload local photo.', 'error');
+    } finally {
+      uploadBtn.disabled = false;
+      uploadBtn.textContent = 'Upload Local Photo';
+      fileInput.value = '';
+    }
   });
 
   document.getElementById('modal-tag-cloud')?.addEventListener('click', (e) => {
