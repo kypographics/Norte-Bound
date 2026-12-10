@@ -756,12 +756,16 @@ class PlannerNotifier extends Notifier<PlannerState> {
     }
   }
 
-  void autoRouteNearestToFurthest({int? dayIndex}) {
+  void autoRouteNearestToFurthest({
+    int? dayIndex,
+    double? originLatitude,
+    double? originLongitude,
+  }) {
     final active = state.itinerary;
     if (active == null || active.days.isEmpty) return;
 
-    final originLat = active.originLatitude ?? 18.1978;
-    final originLon = active.originLongitude ?? 120.5936;
+    final originLat = originLatitude ?? active.originLatitude ?? 18.1978;
+    final originLon = originLongitude ?? active.originLongitude ?? 120.5936;
     final nextDays = <ItineraryDayPlan>[];
 
     for (var i = 0; i < active.days.length; i += 1) {

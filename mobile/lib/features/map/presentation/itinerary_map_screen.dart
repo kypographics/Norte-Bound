@@ -53,6 +53,7 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   Position? _livePosition;
   bool _gpsListening = false;
   bool _followUser = true;
+  bool _satelliteMode = false;
   int? _lastAutoAdvancedStopId;
 
   @override
@@ -298,7 +299,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
         from.latitude,
         from.longitude,
       );
-      if (elapsedSec < 30 || movedKm < 0.1) {
+      // Only throttle small GPS drift (< 250m); snap immediately on large jump
+      // (e.g. when first real GPS fix replaces city-center origin).
+      if (movedKm < 0.25 && (elapsedSec < 30 || movedKm < 0.08)) {
         return;
       }
     }
@@ -513,7 +516,17 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     return points;
   }
 
-  static _TrafficEstimate _estimateTraffic(ItineraryStopItem stop) {
+  static _TrafficEstimate _estimateTraffic(
+    ItineraryStopItem stop, {
+    double? legKm,
+  }) {
+    if (legKm != null && legKm < 1.0) {
+      return const _TrafficEstimate(
+        label: 'Light traffic',
+        detail: 'Clear local road',
+        multiplier: 1.0,
+      );
+    }
     const urbanHubs = {'laoag-city', 'san-nicolas', 'batac-city'};
     const highwayCorridors = {
       'paoay',
@@ -657,7 +670,7 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
           (_livePosition == null && nextStop.travelTimeFromPrevMinutes > 0
               ? nextStop.travelTimeFromPrevMinutes
               : math.max(1, (legDistanceKm / 42 * 60).round()));
-      traffic = _estimateTraffic(nextStop);
+      traffic = _estimateTraffic(nextStop, legKm: legDistanceKm);
       etaMinutes = math.max(1, (baseMinutes * traffic.multiplier).round());
       etaClock = _formatClock(
         DateTime.now().add(Duration(minutes: etaMinutes)),
@@ -719,7 +732,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: _satelliteMode
+                    ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+                    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'ph.nortebound.mobile',
               ),
               if (polylinePoints.length >= 2)
@@ -786,19 +801,20 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                         ),
                       ),
                     ),
-                  Marker(
-                    point: LatLng(startLat, startLon),
-                    width: 34,
-                    height: 34,
-                    child: const CircleAvatar(
-                      backgroundColor: AppColors.deepForest,
-                      child: Icon(
-                        CupertinoIcons.location_fill,
-                        size: 16,
-                        color: AppColors.ivorySand,
+                  if (!(isNavigating && _livePosition != null))
+                    Marker(
+                      point: LatLng(startLat, startLon),
+                      width: 34,
+                      height: 34,
+                      child: const CircleAvatar(
+                        backgroundColor: AppColors.deepForest,
+                        child: Icon(
+                          CupertinoIcons.location_fill,
+                          size: 16,
+                          color: AppColors.ivorySand,
+                        ),
                       ),
                     ),
-                  ),
                   for (var i = 0; i < stops.length; i += 1)
                     if (stops[i].latitude != null && stops[i].longitude != null)
                       Marker(
@@ -947,9 +963,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   AppCard(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -958,8 +974,8 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
+                                horizontal: 7,
+                                vertical: 3,
                               ),
                               decoration: const ShapeDecoration(
                                 color: AppColors.skyBlueWash,
@@ -969,6 +985,7 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                                 'NEXT DESTINATION · STOP ${activeStopIdx + 1} OF ${stops.length}',
                                 style: textTheme.labelSmall?.copyWith(
                                   color: AppColors.deepForest,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w700,
                                   fontFeatures: AppTypography.tabularFigures,
                                 ),
@@ -977,8 +994,8 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                             const Spacer(),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
+                                horizontal: 7,
+                                vertical: 3,
                               ),
                               decoration: ShapeDecoration(
                                 color: traffic.isHeavy
@@ -1143,43 +1160,75 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
           if (isNavigating)
             Positioned(
               right: 14,
-              bottom: MediaQuery.sizeOf(context).height * 0.27,
-              child: FilledButton.icon(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  setState(() => _followUser = true);
-                  final target = _livePosition != null
-                      ? LatLng(
-                          _livePosition!.latitude,
-                          _livePosition!.longitude,
-                        )
-                      : (activeFrom ?? initialCenter);
-                  _moveCameraTo(target, minZoom: 14.5);
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: _followUser
-                      ? AppColors.deepForest
-                      : AppColors.ivorySand,
-                  foregroundColor: _followUser
-                      ? AppColors.ivorySand
-                      : AppColors.deepForest,
-                  side: const BorderSide(
-                    color: AppColors.hairline,
-                    width: 0.5,
+              bottom: MediaQuery.sizeOf(context).height * 0.30,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _satelliteMode = !_satelliteMode);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.ivorySand,
+                      foregroundColor: AppColors.deepForest,
+                      side: const BorderSide(
+                        color: AppColors.hairline,
+                        width: 0.5,
+                      ),
+                      elevation: 2,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 10,
+                      ),
+                    ),
+                    icon: Icon(
+                      _satelliteMode
+                          ? CupertinoIcons.map
+                          : CupertinoIcons.layers_alt,
+                      size: 15,
+                    ),
+                    label: Text(_satelliteMode ? 'Map' : 'Satellite'),
                   ),
-                  elevation: 2,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _followUser = true);
+                      final target = _livePosition != null
+                          ? LatLng(
+                              _livePosition!.latitude,
+                              _livePosition!.longitude,
+                            )
+                          : (activeFrom ?? initialCenter);
+                      _moveCameraTo(target, minZoom: 16.2);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _followUser
+                          ? AppColors.deepForest
+                          : AppColors.ivorySand,
+                      foregroundColor: _followUser
+                          ? AppColors.ivorySand
+                          : AppColors.deepForest,
+                      side: const BorderSide(
+                        color: AppColors.hairline,
+                        width: 0.5,
+                      ),
+                      elevation: 2,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                    icon: Icon(
+                      _followUser
+                          ? CupertinoIcons.location_fill
+                          : CupertinoIcons.location,
+                      size: 15,
+                    ),
+                    label: Text(_followUser ? 'Following' : 'Recenter'),
                   ),
-                ),
-                icon: Icon(
-                  _followUser
-                      ? CupertinoIcons.location_fill
-                      : CupertinoIcons.location,
-                  size: 15,
-                ),
-                label: Text(_followUser ? 'Following' : 'Recenter'),
+                ],
               ),
             ),
           DraggableScrollableSheet(
@@ -1262,7 +1311,11 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                             HapticFeedback.lightImpact();
                             ref
                                 .read(plannerProvider.notifier)
-                                .autoRouteNearestToFurthest(dayIndex: dayIdx);
+                                .autoRouteNearestToFurthest(
+                                  dayIndex: dayIdx,
+                                  originLatitude: _livePosition?.latitude,
+                                  originLongitude: _livePosition?.longitude,
+                                );
                             ScaffoldMessenger.of(context)
                               ..hideCurrentSnackBar()
                               ..showSnackBar(
