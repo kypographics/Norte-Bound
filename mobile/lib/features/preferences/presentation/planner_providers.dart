@@ -789,6 +789,36 @@ class PlannerNotifier extends Notifier<PlannerState> {
     _commitReorderedDays(active, nextDays, originLat, originLon);
   }
 
+  void removeStopFromDay(int dayIndex, int stopIndex) {
+    final active = state.itinerary;
+    if (active == null || dayIndex < 0 || dayIndex >= active.days.length) {
+      return;
+    }
+    final targetDay = active.days[dayIndex];
+    if (stopIndex < 0 || stopIndex >= targetDay.stops.length) return;
+
+    final removed = targetDay.stops[stopIndex];
+    final nextStops = [...targetDay.stops]..removeAt(stopIndex);
+    final nextDays = [
+      for (var i = 0; i < active.days.length; i += 1)
+        i == dayIndex ? targetDay.copyWith(stops: nextStops) : active.days[i],
+    ];
+    final nextLocked = state.preferences.lockedDestinationIds
+        .where((id) => id != removed.destinationId)
+        .toList(growable: false);
+    final nextNames = {...state.lockedDestinationNames}
+      ..remove(removed.destinationId);
+
+    state = state.copyWith(
+      preferences: state.preferences.copyWith(lockedDestinationIds: nextLocked),
+      lockedDestinationNames: nextNames,
+    );
+
+    final originLat = active.originLatitude ?? 18.1978;
+    final originLon = active.originLongitude ?? 120.5936;
+    _commitReorderedDays(active, nextDays, originLat, originLon);
+  }
+
   void moveStopInDay(int dayIndex, int oldIndex, int newIndex) {
     final active = state.itinerary;
     if (active == null || dayIndex < 0 || dayIndex >= active.days.length) {

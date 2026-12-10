@@ -54,10 +54,14 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   bool _gpsListening = false;
   bool _followUser = true;
   bool _satelliteMode = false;
+  bool _nextDestExpanded = true;
+  bool _wasNavigating = false;
+  Timer? _hudAutoHideTimer;
   int? _lastAutoAdvancedStopId;
 
   @override
   void dispose() {
+    _hudAutoHideTimer?.cancel();
     _routeCancelToken?.cancel('disposed');
     _activeLegCancelToken?.cancel('disposed');
     _osrmDio.close(force: true);
@@ -590,6 +594,19 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     }
 
     final isNavigating = plannerState.isNavigating;
+    if (isNavigating && !_wasNavigating) {
+      _wasNavigating = true;
+      _nextDestExpanded = true;
+      _hudAutoHideTimer?.cancel();
+      _hudAutoHideTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _nextDestExpanded) {
+          setState(() => _nextDestExpanded = false);
+        }
+      });
+    } else if (!isNavigating && _wasNavigating) {
+      _wasNavigating = false;
+      _hudAutoHideTimer?.cancel();
+    }
     _syncGpsStream(isNavigating);
     final dayIdx = itinerary.days.isEmpty
         ? 0
@@ -855,116 +872,153 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
               top: 10,
               left: 14,
               right: 14,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Waze-style Dark Forest Turn-by-Turn Maneuver Banner
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    decoration: const ShapeDecoration(
-                      color: AppColors.deepForest,
-                      shape: ContinuousRectangleBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(20)),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: ShapeDecoration(
-                            color: AppColors.terracotta.withValues(alpha: 0.2),
-                            shape: const ContinuousRectangleBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(12),
-                              ),
-                            ),
-                          ),
-                          child: Icon(
-                            _maneuverIcon(_nextTurnModifier),
-                            color: AppColors.ivorySand,
-                            size: 20,
+              child: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  final v = details.primaryVelocity ?? 0;
+                  if (v > 120 && !_nextDestExpanded) {
+                    _hudAutoHideTimer?.cancel();
+                    HapticFeedback.lightImpact();
+                    setState(() => _nextDestExpanded = true);
+                  } else if (v < -120 && _nextDestExpanded) {
+                    _hudAutoHideTimer?.cancel();
+                    HapticFeedback.lightImpact();
+                    setState(() => _nextDestExpanded = false);
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Waze-style Dark Forest Turn-by-Turn Maneuver Banner (tap or drag down for stop details)
+                    GestureDetector(
+                      onTap: () {
+                        _hudAutoHideTimer?.cancel();
+                        HapticFeedback.lightImpact();
+                        setState(() => _nextDestExpanded = !_nextDestExpanded);
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        decoration: const ShapeDecoration(
+                          color: AppColors.deepForest,
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(20)),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_nextTurnDistanceMeters != null)
-                                Text(
-                                  _formatTurnDistance(_nextTurnDistanceMeters!),
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: AppColors.ivorySand,
-                                    fontWeight: FontWeight.w800,
-                                    fontFeatures: AppTypography.tabularFigures,
-                                  ),
-                                ),
-                              Text(
-                                _nextTurnInstruction ??
-                                    'Head toward ${nextStop.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: AppColors.ivorySand.withValues(
-                                    alpha: 0.88,
-                                  ),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_livePosition != null)
-                          Container(
-                            width: 46,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              color: AppColors.ivorySand.withValues(
-                                alpha: 0.12,
-                              ),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: AppColors.ivorySand.withValues(
-                                  alpha: 0.3,
-                                ),
-                                width: 1,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
                               children: [
-                                Text(
-                                  '${math.max(0, (_livePosition!.speed * 3.6).round())}',
-                                  style: textTheme.titleSmall?.copyWith(
-                                    color: AppColors.ivorySand,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.0,
-                                    fontFeatures: AppTypography.tabularFigures,
-                                  ),
-                                ),
-                                Text(
-                                  'km/h',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: AppColors.ivorySand.withValues(
-                                      alpha: 0.75,
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: ShapeDecoration(
+                                    color: AppColors.terracotta.withValues(alpha: 0.2),
+                                    shape: const ContinuousRectangleBorder(
+                                      borderRadius: BorderRadius.all(
+                                        Radius.circular(12),
+                                      ),
                                     ),
-                                    fontSize: 8,
+                                  ),
+                                  child: Icon(
+                                    _maneuverIcon(_nextTurnModifier),
+                                    color: AppColors.ivorySand,
+                                    size: 20,
                                   ),
                                 ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_nextTurnDistanceMeters != null)
+                                        Text(
+                                          _formatTurnDistance(_nextTurnDistanceMeters!),
+                                          style: textTheme.titleMedium?.copyWith(
+                                            color: AppColors.ivorySand,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures: AppTypography.tabularFigures,
+                                          ),
+                                        ),
+                                      Text(
+                                        _nextTurnInstruction ??
+                                            'Head toward ${nextStop.name}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: AppColors.ivorySand.withValues(
+                                            alpha: 0.88,
+                                          ),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_livePosition != null)
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.ivorySand.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: AppColors.ivorySand.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          '${math.max(0, (_livePosition!.speed * 3.6).round())}',
+                                          style: textTheme.titleSmall?.copyWith(
+                                            color: AppColors.ivorySand,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.0,
+                                            fontFeatures: AppTypography.tabularFigures,
+                                          ),
+                                        ),
+                                        Text(
+                                          'km/h',
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: AppColors.ivorySand.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                            fontSize: 8,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ),
-                          ),
-                      ],
+                            const SizedBox(height: 6),
+                            // Pull-down handle pill
+                            Container(
+                              width: 34,
+                              height: 3.5,
+                              decoration: BoxDecoration(
+                                color: AppColors.ivorySand.withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  AppCard(
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: !_nextDestExpanded
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: AppCard(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -1154,79 +1208,83 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                   ],
                 ),
               ),
-                ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           if (isNavigating)
             Positioned(
-              right: 14,
-              bottom: MediaQuery.sizeOf(context).height * 0.30,
-              child: Row(
+              right: 12,
+              bottom: MediaQuery.sizeOf(context).height * 0.27,
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  FilledButton.icon(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      setState(() => _satelliteMode = !_satelliteMode);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.ivorySand,
-                      foregroundColor: AppColors.deepForest,
-                      side: const BorderSide(
-                        color: AppColors.hairline,
-                        width: 0.5,
+                  Material(
+                    color: AppColors.ivorySand.withValues(alpha: 0.88),
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.hairline, width: 0.5),
+                    ),
+                    elevation: 2,
+                    child: IconButton(
+                      tooltip: _satelliteMode ? 'Map view' : 'Satellite view',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 40,
+                        height: 40,
                       ),
-                      elevation: 2,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 10,
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        setState(() => _satelliteMode = !_satelliteMode);
+                      },
+                      icon: Icon(
+                        _satelliteMode
+                            ? CupertinoIcons.map
+                            : CupertinoIcons.layers_alt,
+                        size: 18,
+                        color: AppColors.deepForest,
                       ),
                     ),
-                    icon: Icon(
-                      _satelliteMode
-                          ? CupertinoIcons.map
-                          : CupertinoIcons.layers_alt,
-                      size: 15,
-                    ),
-                    label: Text(_satelliteMode ? 'Map' : 'Satellite'),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      setState(() => _followUser = true);
-                      final target = _livePosition != null
-                          ? LatLng(
-                              _livePosition!.latitude,
-                              _livePosition!.longitude,
-                            )
-                          : (activeFrom ?? initialCenter);
-                      _moveCameraTo(target, minZoom: 16.2);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _followUser
-                          ? AppColors.deepForest
-                          : AppColors.ivorySand,
-                      foregroundColor: _followUser
-                          ? AppColors.ivorySand
-                          : AppColors.deepForest,
-                      side: const BorderSide(
-                        color: AppColors.hairline,
-                        width: 0.5,
+                  const SizedBox(height: 8),
+                  Material(
+                    color: (_followUser
+                            ? AppColors.deepForest
+                            : AppColors.ivorySand)
+                        .withValues(alpha: 0.88),
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.hairline, width: 0.5),
+                    ),
+                    elevation: 2,
+                    child: IconButton(
+                      tooltip: _followUser ? 'Following' : 'Recenter',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 40,
+                        height: 40,
                       ),
-                      elevation: 2,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        setState(() => _followUser = true);
+                        final target = _livePosition != null
+                            ? LatLng(
+                                _livePosition!.latitude,
+                                _livePosition!.longitude,
+                              )
+                            : (activeFrom ?? initialCenter);
+                        _moveCameraTo(target, minZoom: 16.2);
+                      },
+                      icon: Icon(
+                        _followUser
+                            ? CupertinoIcons.location_fill
+                            : CupertinoIcons.location,
+                        size: 18,
+                        color: _followUser
+                            ? AppColors.ivorySand
+                            : AppColors.deepForest,
                       ),
                     ),
-                    icon: Icon(
-                      _followUser
-                          ? CupertinoIcons.location_fill
-                          : CupertinoIcons.location,
-                      size: 15,
-                    ),
-                    label: Text(_followUser ? 'Following' : 'Recenter'),
                   ),
                 ],
               ),

@@ -606,6 +606,38 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                                     size: 18,
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: 'Remove stop',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: state.isGeneratingItinerary
+                                      ? null
+                                      : () {
+                                          HapticFeedback.lightImpact();
+                                          final dayIdx = _selectedDayIndex.clamp(
+                                            0,
+                                            itinerary.days.length - 1,
+                                          );
+                                          ref
+                                              .read(plannerProvider.notifier)
+                                              .removeStopFromDay(dayIdx, idx);
+                                          ScaffoldMessenger.of(context)
+                                            ..hideCurrentSnackBar()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Removed ${stop.name} from itinerary.',
+                                                ),
+                                                backgroundColor:
+                                                    AppColors.deepForest,
+                                              ),
+                                            );
+                                        },
+                                  icon: const Icon(
+                                    CupertinoIcons.trash,
+                                    size: 16,
+                                    color: AppColors.mutedForest,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 8),
