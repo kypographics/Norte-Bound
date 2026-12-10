@@ -51,6 +51,9 @@ export const tripPreferencesBodySchema = z.object({
   limit: z.coerce.number().int().min(1).max(40).default(12),
   lockedDestinationIds: z.array(z.coerce.number().int().positive()).default([]),
   excludedDestinationIds: z.array(z.coerce.number().int().positive()).default([]),
+  excludedCategories: z.array(z.string().trim().min(1)).default([]),
+  avoidCrowds: z.boolean().default(false),
+  easyAccessOnly: z.boolean().default(false),
 });
 
 export const saveItinerarySchema = z.object({

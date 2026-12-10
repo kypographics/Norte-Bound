@@ -78,6 +78,16 @@ export function classifyDestinationScenery(dest) {
   return scenery;
 }
 
+const ADVENTURE_TAG_SLUGS = new Set([
+  'surfing',
+  'hiking',
+  'sand-dunes',
+  'waterfall',
+  'motorcycle-scenic-ride',
+  'kayaking',
+  '4x4',
+]);
+
 const WEIGHTS = {
   interest: 0.44,
   budget: 0.14,
@@ -411,12 +421,22 @@ export function scoreAndFilterDestinations(catalog, preferences) {
   const origin = resolveOrigin(preferences, lguByCode);
   const budgetCap = perPersonBudget(preferences);
   const excludedSet = new Set(preferences.excludedDestinationIds ?? []);
+  const excludedCats = new Set(preferences.excludedCategories ?? []);
+  const avoidCrowds = Boolean(preferences.avoidCrowds);
+  const easyAccessOnly = Boolean(preferences.easyAccessOnly);
   const lockedSet = new Set(preferences.lockedDestinationIds ?? []);
   const areaLgus = new Set(preferences.preferredLgus ?? []);
   const areaClusters = new Set(preferences.preferredClusters ?? []);
   const wantCategories = new Set(preferences.categories ?? []);
   const wantTags = new Set(preferences.interestTags ?? []);
   const wantScenery = new Set(preferences.preferredScenery ?? []);
+
+  // Resolve target clusters from preferredLgus for graceful cluster-fallback expansion
+  const fallbackClusters = new Set(areaClusters);
+  for (const code of areaLgus) {
+    const lgu = lguByCode.get(code);
+    if (lgu?.tourism_cluster) fallbackClusters.add(lgu.tourism_cluster);
+  }
 
   const totalTripMinutes =
     (Number(preferences.availableDays) || 1) *
@@ -429,6 +449,7 @@ export function scoreAndFilterDestinations(catalog, preferences) {
   const filteredOut = { unverified: 0, closed: 0, budget: 0, area: 0, preference: 0 };
   const primaryMatches = [];
   const relatedMatches = [];
+  const clusterFallbackMatches = [];
 
   for (const dest of destinations) {
     if (excludedSet.has(dest.id)) continue;
@@ -436,6 +457,21 @@ export function scoreAndFilterDestinations(catalog, preferences) {
 
     if (dest.verificationStatus !== 'verified') {
       filteredOut.unverified += 1;
+      continue;
+    }
+
+    if (!isLocked && excludedCats.has(dest.categoryCode)) {
+      filteredOut.preference += 1;
+      continue;
+    }
+
+    if (
+      !isLocked &&
+      easyAccessOnly &&
+      (dest.roadCondition === '4x4_or_trek_required' ||
+        dest.tags.some((t) => t.slug === 'hiking'))
+    ) {
+      filteredOut.preference += 1;
       continue;
     }
 
@@ -450,7 +486,13 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       continue;
     }
 
-    if (!isLocked && areaLgus.size > 0 && !areaLgus.has(dest.lguCode)) {
+    const isExactLguMatch = areaLgus.size === 0 || areaLgus.has(dest.lguCode);
+    const isFallbackClusterCandidate =
+      !isExactLguMatch &&
+      areaLgus.size > 0 &&
+      fallbackClusters.has(dest.tourismCluster);
+
+    if (!isLocked && !isExactLguMatch && !isFallbackClusterCandidate) {
       filteredOut.area += 1;
       continue;
     }
@@ -467,7 +509,13 @@ export function scoreAndFilterDestinations(catalog, preferences) {
     const matchedScenery = [...wantScenery].filter((s) => sceneryTypes.includes(s));
     const hasSceneryMatch = wantScenery.size === 0 || matchedScenery.length > 0;
 
-    const directCatMatch = wantCategories.size === 0 || wantCategories.has(dest.categoryCode);
+    const isAdventureTagged =
+      wantCategories.has('recreation_adventure') &&
+      dest.tags.some((t) => ADVENTURE_TAG_SLUGS.has(t.slug));
+    const directCatMatch =
+      wantCategories.size === 0 ||
+      wantCategories.has(dest.categoryCode) ||
+      isAdventureTagged;
     const matchedCatTags = dest.tags.filter((t) => wantCategories.has(t.categoryCode));
     const relatedCatMatch = directCatMatch || matchedCatTags.length > 0;
 
@@ -540,6 +588,15 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       ).toFixed(4),
     );
 
+    const crowdAdjustment = avoidCrowds
+      ? dest.isLesserKnown
+        ? 0.1
+        : dest.popularityTier === 'iconic_hub'
+          ? -0.1
+          : 0
+      : 0;
+    const fallbackPenalty = isFallbackClusterCandidate ? -0.06 : 0;
+
     const rawTotal =
       WEIGHTS.interest * sInterest +
       WEIGHTS.budget * sBudget +
@@ -547,15 +604,22 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       WEIGHTS.transport * sTransport +
       WEIGHTS.timeOfDay * sTimeOfDay +
       WEIGHTS.dispersal * sDispersal +
+      crowdAdjustment +
+      fallbackPenalty +
       (isLocked ? 0.12 : 0);
-    const sTotal = Number(Math.min(0.99, rawTotal).toFixed(4));
+    const sTotal = Number(Math.max(0.2, Math.min(0.99, rawTotal)).toFixed(4));
 
     const reasons = [];
     if (isLocked) {
       reasons.push('Pinned by you');
     }
+    if (isFallbackClusterCandidate) {
+      reasons.push(`Nearby in ${dest.lguName}`);
+    }
     if (wantCategories.has(dest.categoryCode)) {
       reasons.push(`Matches ${dest.categoryName}`);
+    } else if (isAdventureTagged) {
+      reasons.push('Great for adventure');
     } else if (matchedCatTags.length > 0) {
       reasons.push(`Includes ${matchedCatTags[0].name}`);
     } else if (matchedTags.length > 0) {
@@ -596,7 +660,9 @@ export function scoreAndFilterDestinations(catalog, preferences) {
       explanationReasons: reasons.slice(0, 2),
     };
 
-    if (isLocked || directCatMatch) {
+    if (isFallbackClusterCandidate) {
+      clusterFallbackMatches.push(scored);
+    } else if (isLocked || directCatMatch) {
       primaryMatches.push(scored);
     } else {
       relatedMatches.push(scored);
@@ -604,12 +670,64 @@ export function scoreAndFilterDestinations(catalog, preferences) {
   }
 
   // Only include tag-related cross-category matches when direct matches are sparse (< 4).
-  const viable =
+  let viable =
     primaryMatches.length >= 4
-      ? primaryMatches
+      ? [...primaryMatches]
       : [...primaryMatches, ...relatedMatches];
 
+  // Cluster-fallback expansion: if exact LGU matches are sparse (< 3), add nearby
+  // matches from the same tourism cluster so travelers don't hit empty results.
+  if (viable.length < 3 && clusterFallbackMatches.length > 0) {
+    clusterFallbackMatches.sort((a, b) => b.scoreBreakdown.total - a.scoreBreakdown.total);
+    viable = [...viable, ...clusterFallbackMatches.slice(0, 6)];
+  }
+
   viable.sort((a, b) => b.scoreBreakdown.total - a.scoreBreakdown.total);
+
+  // Calibrate matchPercentage spread so top matches clearly separate (64%–98%)
+  if (viable.length >= 2) {
+    const maxScore = viable[0].scoreBreakdown.total;
+    const minScore = viable[viable.length - 1].scoreBreakdown.total;
+    const span = Math.max(0.08, maxScore - minScore);
+    const ceiling = Math.min(98, Math.max(88, Math.round(maxScore * 100 + 4)));
+    const floor = Math.max(62, Math.min(76, Math.round(minScore * 100)));
+    for (const item of viable) {
+      const rel = (item.scoreBreakdown.total - minScore) / span;
+      item.matchPercentage = Math.min(
+        98,
+        Math.max(60, Math.round(floor + rel * (ceiling - floor))),
+      );
+    }
+  }
+
+  // Lightweight MMR category diversity re-ranking for broad/multi-category queries
+  if (wantCategories.size !== 1 && viable.length > 4) {
+    const remaining = [...viable];
+    const reranked = [];
+    const catCounts = new Map();
+    while (remaining.length > 0) {
+      let bestIdx = 0;
+      let bestVal = -Infinity;
+      for (let i = 0; i < remaining.length; i += 1) {
+        const cand = remaining[i];
+        const repeats = catCounts.get(cand.categoryCode) ?? 0;
+        const diversityPenalty = lockedSet.has(cand.id)
+          ? 0
+          : repeats >= 2
+            ? (repeats - 1) * 0.065
+            : 0;
+        const val = cand.scoreBreakdown.total - diversityPenalty;
+        if (val > bestVal) {
+          bestVal = val;
+          bestIdx = i;
+        }
+      }
+      const chosen = remaining.splice(bestIdx, 1)[0];
+      catCounts.set(chosen.categoryCode, (catCounts.get(chosen.categoryCode) ?? 0) + 1);
+      reranked.push(chosen);
+    }
+    viable = reranked;
+  }
 
   return { origin, budgetCap, filteredOut, viable };
 }

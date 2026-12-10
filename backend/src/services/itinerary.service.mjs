@@ -119,7 +119,7 @@ export async function generateFeasibleItinerary(preferences) {
   const dayStartMin = toMinutes(preferences.startTime) ?? 480;
   const configuredEndMin = toMinutes(preferences.endTime) ?? 1080;
   const maxAvailableMin = Math.round((preferences.availableHoursPerDay ?? 9) * 60);
-  const dayEndMin = Math.min(configuredEndMin, dayStartMin + maxAvailableMin);
+  let dayEndMin = Math.min(configuredEndMin, dayStartMin + maxAvailableMin);
 
   const maxStopsPerDay =
     preferences.pacing === 'relaxed' ? 3 : preferences.pacing === 'packed' ? 5 : 4;
@@ -159,6 +159,7 @@ export async function generateFeasibleItinerary(preferences) {
     let lunchInjected = false;
     let dinnerInjected = false;
     let activityStopsToday = 0;
+    let dayPrimaryCluster = null;
     const dayItems = [];
     const candById = new Map();
 
@@ -212,7 +213,13 @@ export async function generateFeasibleItinerary(preferences) {
         const proximityPenalty =
           Math.min(0.35, leg.distanceKm / 85) + Math.min(0.2, distFromOrigin / 140);
         const waitPenalty = cand.isLocked ? 0 : Math.min(0.25, waitMinutes / 240);
-        const combo = baseScore + quotaBoost - proximityPenalty - waitPenalty;
+        const clusterCoherence =
+          preferences.availableDays > 1 && dayPrimaryCluster && !cand.isLocked
+            ? cand.tourismCluster === dayPrimaryCluster
+              ? 0.22
+              : -0.18
+            : 0;
+        const combo = baseScore + quotaBoost + clusterCoherence - proximityPenalty - waitPenalty;
         if (combo > bestCostScore) {
           bestCostScore = combo;
           best = { cand, leg, arrival, departure, duration, openCheck };
@@ -292,9 +299,26 @@ export async function generateFeasibleItinerary(preferences) {
       if (!picked && lockedStops.some((l) => !usedIds.has(l.id))) {
         picked = tryPickBestNext(lockedStops, false);
       }
+      // For quick stops (<= 90 mins) where nothing is open at 08:00 yet, shift the
+      // short window forward to the earliest opening time of a matching candidate.
+      if (!picked && dayItems.length === 0 && maxAvailableMin <= 90) {
+        const earliestOpen = candidatePool
+          .filter((c) => !usedIds.has(c.id))
+          .map((c) => getOpeningMinute(c, dayOfWeek))
+          .filter((m) => m !== null && m > cursorTime && m <= 1020)
+          .sort((a, b) => a - b)[0];
+        if (earliestOpen !== undefined) {
+          cursorTime = earliestOpen;
+          dayEndMin = Math.min(1320, earliestOpen + maxAvailableMin);
+          picked = tryPickBestNext(candidatePool, true);
+        }
+      }
       if (!picked) break;
 
       const { cand, leg, arrival, departure, duration, openCheck } = picked;
+      if (!dayPrimaryCluster && cand.tourismCluster) {
+        dayPrimaryCluster = cand.tourismCluster;
+      }
       usedIds.add(cand.id);
       candById.set(cand.id, cand);
       activityStopsToday += 1;

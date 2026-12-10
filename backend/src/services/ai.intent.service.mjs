@@ -460,12 +460,32 @@ function deterministicExtract(prompt, lgus, tags) {
     pacing = 'packed';
   }
 
+  // 10. Negative constraints & accessibility
+  const excludedCategories = [];
+  if (/(?:no|skip|avoid|without|ayaw\s+ng)\s+(?:church|churches|simbahan|heritage|museums?)/i.test(lower)) {
+    excludedCategories.push('heritage_cultural');
+    categories.delete('heritage_cultural');
+  }
+  if (/(?:no|skip|avoid|without|ayaw\s+ng)\s+(?:beach|beaches|dagat|nature)/i.test(lower)) {
+    excludedCategories.push('natural_attraction');
+    categories.delete('natural_attraction');
+  }
+  if (/(?:no|skip|avoid|without|ayaw\s+ng)\s+(?:hiking|trek|trekking|adventure|4x4)/i.test(lower)) {
+    excludedCategories.push('recreation_adventure');
+    categories.delete('recreation_adventure');
+  }
+  const avoidCrowds = /(?:avoid\s+crowd|less\s+crowd|not\s+crowded|quiet|peaceful|tahimik|walang\s+tao|hidden\s+gems?)/i.test(lower);
+  const easyAccessOnly = /(?:senior|elderly|wheelchair|stroller|no\s+hik|no\s+trek|easy\s+access|with\s+toddlers|hindi\s+nakakapagod)/i.test(lower);
+
   const extracted = {
     categories: [...categories],
     interestTags: [...interestTags],
     preferredScenery,
     preferredLgus,
     preferredClusters,
+    excludedCategories,
+    avoidCrowds,
+    easyAccessOnly,
     budgetAmount,
     budgetLevel,
     budgetScope,
