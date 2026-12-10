@@ -91,7 +91,12 @@ const state = {
     category: '',
     status: '',
   },
-  viewMode: localStorage.getItem('nb_admin_view') === 'grid' ? 'grid' : 'table',
+  viewMode: ['table', 'grid', 'map'].includes(localStorage.getItem('nb_admin_view'))
+    ? localStorage.getItem('nb_admin_view')
+    : 'table',
+  mapSelectedId: null,
+  mapDraft: null,
+  mapLayer: 'street',
   pendingStatusIds: new Set(),
   modal: null,
   deleteModal: null,
@@ -669,6 +674,12 @@ function mountDashboardShell() {
               class="segmented__btn${state.viewMode === 'grid' ? ' is-active' : ''}"
               aria-pressed="${state.viewMode === 'grid'}"
             >Photo Grid</button>
+            <button
+              type="button"
+              id="view-map-btn"
+              class="segmented__btn${state.viewMode === 'map' ? ' is-active' : ''}"
+              aria-pressed="${state.viewMode === 'map'}"
+            >Map Pin Studio</button>
           </div>
         </div>
 
@@ -755,8 +766,10 @@ function mountDashboardShell() {
 
   const tableBtn = document.getElementById('view-table-btn');
   const gridBtn = document.getElementById('view-grid-btn');
+  const mapBtn = document.getElementById('view-map-btn');
   tableBtn?.addEventListener('click', () => setViewMode('table'));
   gridBtn?.addEventListener('click', () => setViewMode('grid'));
+  mapBtn?.addEventListener('click', () => setViewMode('map'));
 
   document.getElementById('catalog-region')?.addEventListener('click', handleCatalogAction);
 }
@@ -781,10 +794,14 @@ function clearAllFilters() {
 }
 
 function setViewMode(mode) {
+  if (state.viewMode === 'map' && mode !== 'map') {
+    destroyMapStudioInstance();
+  }
   state.viewMode = mode;
   localStorage.setItem('nb_admin_view', mode);
   const tableBtn = document.getElementById('view-table-btn');
   const gridBtn = document.getElementById('view-grid-btn');
+  const mapBtn = document.getElementById('view-map-btn');
   if (tableBtn) {
     tableBtn.classList.toggle('is-active', mode === 'table');
     tableBtn.setAttribute('aria-pressed', String(mode === 'table'));
@@ -792,6 +809,10 @@ function setViewMode(mode) {
   if (gridBtn) {
     gridBtn.classList.toggle('is-active', mode === 'grid');
     gridBtn.setAttribute('aria-pressed', String(mode === 'grid'));
+  }
+  if (mapBtn) {
+    mapBtn.classList.toggle('is-active', mode === 'map');
+    mapBtn.setAttribute('aria-pressed', String(mode === 'map'));
   }
   renderKpiAndCatalog();
 }
@@ -974,6 +995,13 @@ function renderCatalog() {
     return;
   }
 
+  if (state.viewMode === 'map') {
+    renderMapStudio(filtered);
+    return;
+  }
+
+  destroyMapStudioInstance();
+
   if (state.viewMode === 'grid') {
     region.innerHTML = `<div class="photo-grid">${filtered.map(renderPhotoCard).join('')}</div>`;
     return;
@@ -1045,6 +1073,7 @@ function renderTableRow(d) {
       </td>
       <td style="text-align:right;">
         <div class="row-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="pin-map" data-id="${d.id}" title="Pin exact location on map">Pin</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${d.id}" data-slug="${escapeHtml(d.slug)}">Edit</button>
           <button type="button" class="btn btn-danger-soft btn-sm" data-action="delete" data-id="${d.id}">Delete</button>
         </div>
@@ -1116,6 +1145,13 @@ async function handleCatalogAction(event) {
 
   if (action === 'edit') {
     await openEditModal(dest, btn);
+    return;
+  }
+
+  if (action === 'pin-map') {
+    state.mapSelectedId = dest.id;
+    state.mapDraft = null;
+    setViewMode('map');
     return;
   }
 
@@ -1953,3 +1989,461 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('DOMContentLoaded', init);
+
+
+/* ==========================================================================
+   Map Pin Studio (Interactive Leaflet Pinning + Address Curating)
+   ========================================================================== */
+
+let _studioMap = null;
+let _studioMarkersLayer = null;
+let _studioStreetLayer = null;
+let _studioSatLayer = null;
+
+function destroyMapStudioInstance() {
+  if (_studioMap) {
+    _studioMap.remove();
+    _studioMap = null;
+  }
+  _studioMarkersLayer = null;
+  _studioStreetLayer = null;
+  _studioSatLayer = null;
+}
+
+function getPinColor(dest) {
+  if (dest.verification?.status !== 'verified') return '#D97706';
+  const code = dest.category?.code || '';
+  if (code === 'food_culinary') return '#E27D5A';
+  if (code === 'heritage_cultural' || code === 'artisan_craft_experience') return '#1D4ED8';
+  return '#092008';
+}
+
+function makePinIcon(color, isActive) {
+  const size = isActive ? 22 : 14;
+  return window.L.divIcon({
+    className: '',
+    html: `<div class="nb-pin-marker${isActive ? ' nb-pin-marker--active' : ''}" style="width:${size}px;height:${size}px;background:${color};"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+function ensureMapDraft(selected) {
+  if (!selected) {
+    state.mapDraft = null;
+    return null;
+  }
+  if (!state.mapDraft || state.mapDraft.id !== selected.id) {
+    state.mapDraft = {
+      id: selected.id,
+      lat: Number(selected.coordinates?.latitude ?? 18.1989),
+      lon: Number(selected.coordinates?.longitude ?? 120.5936),
+      address: selected.address || '',
+      markVerified: selected.verification?.status !== 'verified',
+      dirty: false,
+      saving: false,
+    };
+  }
+  return state.mapDraft;
+}
+
+function renderMapStudio(filtered) {
+  const region = document.getElementById('catalog-region');
+  if (!region) return;
+
+  if (!window.L) {
+    region.innerHTML = `
+      <div class="empty-state">
+        <p class="empty-state__title">Map library is still loading…</p>
+        <p class="empty-state__copy">Check your internet connection or refresh the page to load Leaflet tiles.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let selected = filtered.find((d) => d.id === state.mapSelectedId) || filtered[0] || null;
+  if (selected) {
+    state.mapSelectedId = selected.id;
+  }
+  const draft = ensureMapDraft(selected);
+
+  const alreadyMounted = Boolean(_studioMap && document.getElementById('nb-studio-map'));
+  if (!alreadyMounted) {
+    destroyMapStudioInstance();
+    region.innerHTML = `
+      <div class="map-studio">
+        <aside class="map-studio__sidebar">
+          <div id="map-studio-inspector" class="map-studio__inspector"></div>
+          <div class="map-studio__list-wrap">
+            <div class="map-studio__list-head">
+              <span>Click a place to pin</span>
+              <span id="map-studio-list-count" class="num"></span>
+            </div>
+            <div id="map-studio-list" class="map-studio__list"></div>
+          </div>
+        </aside>
+
+        <div class="map-studio__canvas-card">
+          <div class="map-studio__canvas-bar">
+            <form id="map-place-search-form" class="map-studio__search-form">
+              <input
+                type="search"
+                id="map-place-search-input"
+                placeholder="Search landmark or eatery in Ilocos Norte (e.g. Batac Empanada)…"
+              />
+              <button type="submit" class="btn btn-secondary btn-sm">Find on Map</button>
+            </form>
+            <div class="segmented" role="group" aria-label="Map layer">
+              <button type="button" id="map-layer-street" class="segmented__btn${state.mapLayer === 'street' ? ' is-active' : ''}">Street</button>
+              <button type="button" id="map-layer-sat" class="segmented__btn${state.mapLayer === 'satellite' ? ' is-active' : ''}">Satellite</button>
+            </div>
+            <div class="map-studio__legend">
+              <span><i class="map-studio__dot" style="background:#092008"></i>Sites</span>
+              <span><i class="map-studio__dot" style="background:#E27D5A"></i>Food</span>
+              <span><i class="map-studio__dot" style="background:#1D4ED8"></i>Heritage</span>
+              <span><i class="map-studio__dot" style="background:#D97706"></i>Unverified</span>
+            </div>
+          </div>
+          <div id="nb-studio-map" class="map-studio__map"></div>
+        </div>
+      </div>
+    `;
+
+    const mapEl = document.getElementById('nb-studio-map');
+    _studioMap = window.L.map(mapEl, {
+      center: draft ? [draft.lat, draft.lon] : [18.22, 120.62],
+      zoom: draft ? 14 : 10,
+      zoomControl: true,
+    });
+
+    _studioStreetLayer = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    });
+    _studioSatLayer = window.L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        attribution: 'Tiles &copy; Esri',
+      },
+    );
+
+    if (state.mapLayer === 'satellite') {
+      _studioSatLayer.addTo(_studioMap);
+    } else {
+      _studioStreetLayer.addTo(_studioMap);
+    }
+
+    _studioMarkersLayer = window.L.layerGroup().addTo(_studioMap);
+
+    // Click anywhere on map to move the selected destination's pin
+    _studioMap.on('click', (evt) => {
+      if (!state.mapDraft) return;
+      state.mapDraft.lat = Number(evt.latlng.lat.toFixed(6));
+      state.mapDraft.lon = Number(evt.latlng.lng.toFixed(6));
+      state.mapDraft.dirty = true;
+      updateMapStudioInspectorAndPins(getFilteredDestinations());
+    });
+
+    // Layer toggles
+    document.getElementById('map-layer-street')?.addEventListener('click', () => {
+      state.mapLayer = 'street';
+      if (_studioMap && _studioSatLayer && _studioStreetLayer) {
+        _studioMap.removeLayer(_studioSatLayer);
+        _studioStreetLayer.addTo(_studioMap);
+      }
+      document.getElementById('map-layer-street')?.classList.add('is-active');
+      document.getElementById('map-layer-sat')?.classList.remove('is-active');
+    });
+    document.getElementById('map-layer-sat')?.addEventListener('click', () => {
+      state.mapLayer = 'satellite';
+      if (_studioMap && _studioStreetLayer && _studioSatLayer) {
+        _studioMap.removeLayer(_studioStreetLayer);
+        _studioSatLayer.addTo(_studioMap);
+      }
+      document.getElementById('map-layer-sat')?.classList.add('is-active');
+      document.getElementById('map-layer-street')?.classList.remove('is-active');
+    });
+
+    // Nominatim search scoped to Ilocos Norte
+    document.getElementById('map-place-search-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('map-place-search-input');
+      const query = input?.value?.trim();
+      if (!query) return;
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+          `${query}, Ilocos Norte, Philippines`,
+        )}`;
+        const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+        const results = await resp.json();
+        if (!Array.isArray(results) || results.length === 0) {
+          showToast(`No map match found for "${query}" in Ilocos Norte.`, 'error');
+          return;
+        }
+        const hit = results[0];
+        const lat = Number(Number(hit.lat).toFixed(6));
+        const lon = Number(Number(hit.lon).toFixed(6));
+        _studioMap?.flyTo([lat, lon], 16, { duration: 0.6 });
+        if (state.mapDraft) {
+          state.mapDraft.lat = lat;
+          state.mapDraft.lon = lon;
+          state.mapDraft.dirty = true;
+          updateMapStudioInspectorAndPins(getFilteredDestinations());
+          showToast(`Moved pin to "${hit.display_name.split(',')[0]}". Review & click Save Pin.`);
+        }
+      } catch {
+        showToast('Map search failed. Try dragging the pin manually.', 'error');
+      }
+    });
+  }
+
+  updateMapStudioInspectorAndPins(filtered);
+}
+
+function updateMapStudioInspectorAndPins(filtered) {
+  const selected = filtered.find((d) => d.id === state.mapSelectedId) || filtered[0] || null;
+  if (selected) state.mapSelectedId = selected.id;
+  const draft = ensureMapDraft(selected);
+
+  // 1. Render sidebar list
+  const countEl = document.getElementById('map-studio-list-count');
+  if (countEl) countEl.textContent = `${filtered.length} places`;
+
+  const listEl = document.getElementById('map-studio-list');
+  if (listEl) {
+    listEl.innerHTML = filtered
+      .map((d) => {
+        const isSel = selected && d.id === selected.id;
+        const color = getPinColor(d);
+        return `
+          <button
+            type="button"
+            class="map-studio__item${isSel ? ' is-selected' : ''}"
+            data-map-select-id="${d.id}"
+          >
+            <span class="map-studio__dot" style="background:${color}"></span>
+            <span class="map-studio__item-body">
+              <div class="map-studio__item-name">${escapeHtml(d.name)}</div>
+              <div class="map-studio__item-meta">${escapeHtml(d.lgu?.name || '')} · ${escapeHtml(d.category?.name || '')}</div>
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-map-select-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-map-select-id'));
+        const next = filtered.find((item) => item.id === id);
+        if (!next) return;
+        state.mapSelectedId = next.id;
+        state.mapDraft = null;
+        const nextDraft = ensureMapDraft(next);
+        if (_studioMap && nextDraft) {
+          _studioMap.flyTo([nextDraft.lat, nextDraft.lon], 16, { duration: 0.55 });
+        }
+        updateMapStudioInspectorAndPins(filtered);
+      });
+    });
+  }
+
+  // 2. Render inspector card
+  const inspector = document.getElementById('map-studio-inspector');
+  if (inspector && selected && draft) {
+    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${draft.lat},${draft.lon}`;
+    inspector.innerHTML = `
+      <div class="map-studio__inspector-head">
+        <div>
+          <h3 class="map-studio__place-title">${escapeHtml(selected.name)}</h3>
+          <p class="map-studio__place-sub">
+            ${escapeHtml(selected.lgu?.name || '')} · ${escapeHtml(selected.category?.name || '')}
+          </p>
+        </div>
+        <a href="${gmapsUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Google Maps ↗</a>
+      </div>
+
+      <div class="map-studio__coord-row">
+        <div class="map-studio__field">
+          <label for="pin-lat-input">Latitude</label>
+          <input id="pin-lat-input" class="num" type="number" step="0.000001" value="${draft.lat}" />
+        </div>
+        <div class="map-studio__field">
+          <label for="pin-lon-input">Longitude</label>
+          <input id="pin-lon-input" class="num" type="number" step="0.000001" value="${draft.lon}" />
+        </div>
+      </div>
+
+      <div class="map-studio__field">
+        <label for="pin-address-input">Verified Address</label>
+        <textarea id="pin-address-input" rows="2" placeholder="Street / Barangay, Municipality, Ilocos Norte">${escapeHtml(draft.address)}</textarea>
+      </div>
+
+      <label class="map-studio__verify-check">
+        <input type="checkbox" id="pin-mark-verified"${draft.markVerified ? ' checked' : ''} />
+        <span>Mark location as Verified on save</span>
+      </label>
+
+      <div class="map-studio__actions">
+        <button type="button" id="pin-save-btn" class="btn btn-primary btn-sm"${draft.saving ? ' disabled' : ''}>
+          ${draft.saving ? 'Saving…' : 'Save Pin & Address'}
+        </button>
+        <button type="button" id="pin-geocode-btn" class="btn btn-secondary btn-sm">
+          Auto-fill address
+        </button>
+      </div>
+      <div style="font-size:11px;color:var(--forest-muted);">
+        Tip: Drag the glowing pin or click anywhere on the map (switch to Satellite for exact roofs &amp; entrances).
+      </div>
+    `;
+
+    document.getElementById('pin-lat-input')?.addEventListener('change', (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v) && state.mapDraft) {
+        state.mapDraft.lat = Number(v.toFixed(6));
+        state.mapDraft.dirty = true;
+        _studioMap?.panTo([state.mapDraft.lat, state.mapDraft.lon]);
+        syncStudioMarkers(filtered);
+      }
+    });
+    document.getElementById('pin-lon-input')?.addEventListener('change', (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v) && state.mapDraft) {
+        state.mapDraft.lon = Number(v.toFixed(6));
+        state.mapDraft.dirty = true;
+        _studioMap?.panTo([state.mapDraft.lat, state.mapDraft.lon]);
+        syncStudioMarkers(filtered);
+      }
+    });
+    document.getElementById('pin-address-input')?.addEventListener('input', (e) => {
+      if (state.mapDraft) {
+        state.mapDraft.address = e.target.value;
+        state.mapDraft.dirty = true;
+      }
+    });
+    document.getElementById('pin-mark-verified')?.addEventListener('change', (e) => {
+      if (state.mapDraft) state.mapDraft.markVerified = e.target.checked;
+    });
+    document.getElementById('pin-geocode-btn')?.addEventListener('click', async () => {
+      if (!state.mapDraft) return;
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${state.mapDraft.lat}&lon=${state.mapDraft.lon}`;
+        const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+        const data = await resp.json();
+        if (data?.display_name) {
+          const clean = data.display_name
+            .replace(/,\s*Ilocos Region,\s*Philippines$/i, ', Ilocos Norte')
+            .replace(/,\s*Philippines$/i, '');
+          state.mapDraft.address = clean;
+          state.mapDraft.dirty = true;
+          const addrEl = document.getElementById('pin-address-input');
+          if (addrEl) addrEl.value = clean;
+          showToast('Address auto-filled from map pin.');
+        } else {
+          showToast('No street address found for this exact coordinate.', 'error');
+        }
+      } catch {
+        showToast('Could not reach reverse-geocoding service.', 'error');
+      }
+    });
+    document.getElementById('pin-save-btn')?.addEventListener('click', () => {
+      saveMapStudioPin(selected);
+    });
+  }
+
+  // 3. Render markers on Leaflet map
+  syncStudioMarkers(filtered);
+}
+
+function syncStudioMarkers(filtered) {
+  if (!_studioMap || !_studioMarkersLayer) return;
+  _studioMarkersLayer.clearLayers();
+
+  for (const d of filtered) {
+    const isActive = d.id === state.mapSelectedId;
+    const lat = isActive && state.mapDraft ? state.mapDraft.lat : Number(d.coordinates?.latitude);
+    const lon = isActive && state.mapDraft ? state.mapDraft.lon : Number(d.coordinates?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+    const marker = window.L.marker([lat, lon], {
+      icon: makePinIcon(getPinColor(d), isActive),
+      draggable: isActive,
+      zIndexOffset: isActive ? 1000 : 0,
+    });
+
+    marker.bindTooltip(`${d.name} (${d.lgu?.name || ''})`, {
+      direction: 'top',
+      offset: [0, -10],
+    });
+
+    if (isActive) {
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        if (state.mapDraft) {
+          state.mapDraft.lat = Number(pos.lat.toFixed(6));
+          state.mapDraft.lon = Number(pos.lng.toFixed(6));
+          state.mapDraft.dirty = true;
+          updateMapStudioInspectorAndPins(getFilteredDestinations());
+        }
+      });
+    } else {
+      marker.on('click', () => {
+        state.mapSelectedId = d.id;
+        state.mapDraft = null;
+        const nextDraft = ensureMapDraft(d);
+        if (_studioMap && nextDraft) {
+          _studioMap.flyTo([nextDraft.lat, nextDraft.lon], 16, { duration: 0.55 });
+        }
+        updateMapStudioInspectorAndPins(getFilteredDestinations());
+      });
+    }
+
+    marker.addTo(_studioMarkersLayer);
+  }
+}
+
+async function saveMapStudioPin(dest) {
+  if (!state.mapDraft || state.mapDraft.saving) return;
+  const { lat, lon, address, markVerified } = state.mapDraft;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    showToast('Please enter valid latitude and longitude coordinates.', 'error');
+    return;
+  }
+
+  state.mapDraft.saving = true;
+  updateMapStudioInspectorAndPins(getFilteredDestinations());
+
+  const payload = {
+    latitude: lat,
+    longitude: lon,
+    ...(address.trim().length > 0 ? { address: address.trim() } : {}),
+    ...(markVerified ? { verification_status: 'verified' } : {}),
+  };
+
+  try {
+    const res = await apiRequest(`/admin/destinations/${dest.id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const updated = res?.data;
+    const idx = state.destinations.findIndex((item) => item.id === dest.id);
+    if (idx !== -1) {
+      state.destinations[idx] = updated || {
+        ...state.destinations[idx],
+        address: payload.address ?? state.destinations[idx].address,
+        coordinates: { latitude: lat, longitude: lon },
+        verification: markVerified
+          ? { ...state.destinations[idx].verification, status: 'verified' }
+          : state.destinations[idx].verification,
+      };
+    }
+    state.mapDraft.dirty = false;
+    state.mapDraft.saving = false;
+    showToast(`Saved accurate pin & address for "${dest.name}".`);
+    renderKpiAndCatalog();
+  } catch (err) {
+    state.mapDraft.saving = false;
+    showToast(err.message || 'Unable to save pin location.', 'error');
+    updateMapStudioInspectorAndPins(getFilteredDestinations());
+  }
+}
