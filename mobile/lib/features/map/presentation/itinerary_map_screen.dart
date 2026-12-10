@@ -41,6 +41,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
   List<LatLng> _activeLegPoints = const [];
   double? _activeLegRoadKm;
   int? _activeLegRoadMinutes;
+  String? _nextTurnInstruction;
+  int? _nextTurnDistanceMeters;
+  String? _nextTurnModifier;
   String? _lastActiveLegKey;
   LatLng? _lastActiveLegFrom;
   LatLng? _lastActiveLegTo;
@@ -62,13 +65,17 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     super.dispose();
   }
 
-  void _moveCameraTo(LatLng target, {double? minZoom}) {
+  void _moveCameraTo(LatLng target, {double? minZoom, double? headingDeg}) {
     try {
       final currentZoom = _mapController.camera.zoom;
       final nextZoom = minZoom != null
           ? math.max(currentZoom, minZoom)
           : currentZoom;
-      _mapController.move(target, nextZoom);
+      if (headingDeg != null && headingDeg >= 0) {
+        _mapController.moveAndRotate(target, nextZoom, -headingDeg);
+      } else {
+        _mapController.move(target, nextZoom);
+      }
     } catch (_) {
       // Map controller may not be attached yet (e.g. first build or widget test)
     }
@@ -86,7 +93,12 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     setState(() => _livePosition = pos);
 
     if (_followUser) {
-      _moveCameraTo(LatLng(pos.latitude, pos.longitude), minZoom: 14.5);
+      final isMoving = pos.speed > 1.2 && pos.heading >= 0;
+      _moveCameraTo(
+        LatLng(pos.latitude, pos.longitude),
+        minZoom: 16.2,
+        headingDeg: isMoving ? pos.heading : null,
+      );
     }
 
     _checkAutoArrival(pos);
@@ -321,7 +333,11 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
           '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
       final response = await _osrmDio.get<Map<String, dynamic>>(
         'https://router.project-osrm.org/route/v1/driving/$coords',
-        queryParameters: const {'overview': 'full', 'geometries': 'geojson'},
+        queryParameters: const {
+          'overview': 'full',
+          'geometries': 'geojson',
+          'steps': 'true',
+        },
         cancelToken: cancelToken,
       );
       if (!mounted || _lastActiveLegKey != requestKey) return;
@@ -332,6 +348,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
           _activeLegPoints = parsed.points;
           _activeLegRoadKm = parsed.distanceKm;
           _activeLegRoadMinutes = parsed.durationMinutes;
+          _nextTurnInstruction = parsed.nextTurnInstruction;
+          _nextTurnDistanceMeters = parsed.nextTurnDistanceMeters;
+          _nextTurnModifier = parsed.nextTurnModifier;
         });
       }
     } catch (_) {
@@ -339,7 +358,14 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     }
   }
 
-  static ({List<LatLng> points, double? distanceKm, int? durationMinutes})?
+  static ({
+    List<LatLng> points,
+    double? distanceKm,
+    int? durationMinutes,
+    String? nextTurnInstruction,
+    int? nextTurnDistanceMeters,
+    String? nextTurnModifier,
+  })?
   _parseOsrmRoute(Map<String, dynamic>? data) {
     final routes = data?['routes'];
     if (routes is! List || routes.isEmpty || routes.first is! Map) return null;
@@ -358,6 +384,37 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
     }
     if (roadPoints.length < 2) return null;
 
+    String? turnInstruction;
+    int? turnDistM;
+    String? turnModifier;
+    final legs = route['legs'];
+    if (legs is List && legs.isNotEmpty && legs.first is Map) {
+      final steps = (legs.first as Map)['steps'];
+      if (steps is List && steps.isNotEmpty) {
+        final step = (steps.length > 1 ? steps[1] : steps.first);
+        if (step is Map) {
+          final maneuver = step['maneuver'] is Map ? step['maneuver'] as Map : null;
+          final mType = (maneuver?['type'] as String?) ?? '';
+          final mMod = (maneuver?['modifier'] as String?) ?? '';
+          final street = (step['name'] as String?)?.trim() ?? '';
+          final firstStepDist = (steps.first is Map)
+              ? ((steps.first as Map)['distance'] as num?)?.round()
+              : null;
+          turnDistM = firstStepDist ?? (step['distance'] as num?)?.round();
+          turnModifier = mMod.isNotEmpty ? mMod : mType;
+          final action = switch (mType) {
+            'arrive' => 'Arrive at destination',
+            'roundabout' => 'Enter roundabout',
+            'turn' || 'end of road' || 'fork' => mMod.isNotEmpty
+                ? 'Turn ${mMod.replaceAll('_', ' ')}'
+                : 'Continue ahead',
+            _ => 'Continue straight',
+          };
+          turnInstruction = street.isNotEmpty ? '$action onto $street' : action;
+        }
+      }
+    }
+
     final meters = (route['distance'] as num?)?.toDouble();
     final seconds = (route['duration'] as num?)?.toDouble();
     return (
@@ -368,6 +425,9 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
       durationMinutes: seconds != null
           ? math.max(1, (seconds / 60).round())
           : null,
+      nextTurnInstruction: turnInstruction,
+      nextTurnDistanceMeters: turnDistM,
+      nextTurnModifier: turnModifier,
     );
   }
 
@@ -405,6 +465,22 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
         setState(() => _loadingRoute = false);
       }
     }
+  }
+
+  static IconData _maneuverIcon(String? modifier) {
+    final m = (modifier ?? '').toLowerCase();
+    if (m.contains('left')) return CupertinoIcons.arrow_turn_up_left;
+    if (m.contains('right')) return CupertinoIcons.arrow_turn_up_right;
+    if (m.contains('uturn')) return CupertinoIcons.arrow_uturn_left;
+    if (m.contains('arrive')) return CupertinoIcons.flag_fill;
+    return CupertinoIcons.arrow_up;
+  }
+
+  static String _formatTurnDistance(int meters) {
+    if (meters >= 1000) {
+      return '${(meters / 1000).toStringAsFixed(1)} km';
+    }
+    return '${math.max(10, (meters / 10).round() * 10)} m';
   }
 
   static List<LatLng> _buildRoadCorridorPolyline(List<LatLng> waypoints) {
@@ -661,10 +737,10 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                     if (isNavigating && activeLegPoints.length >= 2)
                       Polyline(
                         points: activeLegPoints,
-                        strokeWidth: 5.5,
-                        borderStrokeWidth: 2,
+                        strokeWidth: 7.5,
+                        borderStrokeWidth: 2.5,
                         borderColor: AppColors.ivorySand,
-                        color: AppColors.deepForest,
+                        color: AppColors.terracotta,
                       ),
                   ],
                 ),
@@ -676,15 +752,36 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                         _livePosition!.latitude,
                         _livePosition!.longitude,
                       ),
-                      width: 24,
-                      height: 24,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.blueAccent,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.ivorySand,
-                            width: 3,
+                      width: 44,
+                      height: 44,
+                      child: Transform.rotate(
+                        angle: ((_livePosition!.heading >= 0
+                                    ? _livePosition!.heading
+                                    : 0) *
+                                math.pi) /
+                            180.0,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.deepForest,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.ivorySand,
+                              width: 3,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.terracotta.withValues(
+                                  alpha: 0.45,
+                                ),
+                                blurRadius: 12,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.location_north_fill,
+                            size: 20,
+                            color: AppColors.terracotta,
                           ),
                         ),
                       ),
@@ -742,42 +839,151 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
               top: 10,
               left: 14,
               right: 14,
-              child: AppCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Waze-style Dark Forest Turn-by-Turn Maneuver Banner
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: const ShapeDecoration(
+                      color: AppColors.deepForest,
+                      shape: ContinuousRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(20)),
+                      ),
+                    ),
+                    child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: const ShapeDecoration(
-                            color: AppColors.skyBlueWash,
-                            shape: StadiumBorder(),
-                          ),
-                          child: Text(
-                            'NEXT DESTINATION · STOP ${activeStopIdx + 1} OF ${stops.length}',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: AppColors.deepForest,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: AppTypography.tabularFigures,
+                          width: 38,
+                          height: 38,
+                          decoration: ShapeDecoration(
+                            color: AppColors.terracotta.withValues(alpha: 0.2),
+                            shape: const ContinuousRectangleBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(12),
+                              ),
                             ),
                           ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                          child: Icon(
+                            _maneuverIcon(_nextTurnModifier),
+                            color: AppColors.ivorySand,
+                            size: 20,
                           ),
-                          decoration: ShapeDecoration(
-                            color: traffic.isHeavy
-                                ? AppColors.terracottaWash
-                                : AppColors.skyBlueWash,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_nextTurnDistanceMeters != null)
+                                Text(
+                                  _formatTurnDistance(_nextTurnDistanceMeters!),
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: AppColors.ivorySand,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: AppTypography.tabularFigures,
+                                  ),
+                                ),
+                              Text(
+                                _nextTurnInstruction ??
+                                    'Head toward ${nextStop.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.ivorySand.withValues(
+                                    alpha: 0.88,
+                                  ),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_livePosition != null)
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: AppColors.ivorySand.withValues(
+                                alpha: 0.12,
+                              ),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.ivorySand.withValues(
+                                  alpha: 0.3,
+                                ),
+                                width: 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${math.max(0, (_livePosition!.speed * 3.6).round())}',
+                                  style: textTheme.titleSmall?.copyWith(
+                                    color: AppColors.ivorySand,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.0,
+                                    fontFeatures: AppTypography.tabularFigures,
+                                  ),
+                                ),
+                                Text(
+                                  'km/h',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: AppColors.ivorySand.withValues(
+                                      alpha: 0.75,
+                                    ),
+                                    fontSize: 8,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  AppCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: const ShapeDecoration(
+                                color: AppColors.skyBlueWash,
+                                shape: StadiumBorder(),
+                              ),
+                              child: Text(
+                                'NEXT DESTINATION · STOP ${activeStopIdx + 1} OF ${stops.length}',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: AppColors.deepForest,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: AppTypography.tabularFigures,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: ShapeDecoration(
+                                color: traffic.isHeavy
+                                    ? AppColors.terracottaWash
+                                    : AppColors.skyBlueWash,
                             shape: const StadiumBorder(),
                           ),
                           child: Text(
@@ -930,6 +1136,8 @@ class _ItineraryMapScreenState extends ConsumerState<ItineraryMapScreen> {
                     ),
                   ],
                 ),
+              ),
+                ],
               ),
             ),
           if (isNavigating)
