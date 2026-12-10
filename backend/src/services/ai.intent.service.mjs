@@ -568,6 +568,9 @@ async function tryGeminiExtraction(prompt, lgus, categories, tags, skipRemoteAi 
       preferredScenery: { type: 'ARRAY', items: { type: 'STRING' } },
       preferredLgus: { type: 'ARRAY', items: { type: 'STRING' } },
       preferredClusters: { type: 'ARRAY', items: { type: 'STRING' } },
+      excludedCategories: { type: 'ARRAY', items: { type: 'STRING' } },
+      avoidCrowds: { type: 'BOOLEAN' },
+      easyAccessOnly: { type: 'BOOLEAN' },
       budgetAmount: { type: 'NUMBER', nullable: true },
       budgetLevel: { type: 'STRING' },
       budgetScope: { type: 'STRING' },
@@ -616,25 +619,57 @@ async function tryGeminiExtraction(prompt, lgus, categories, tags, skipRemoteAi 
   return null;
 }
 
+const LANDMARK_SLUG_ALIASES = [
+  { phrase: 'paoay church', slugPart: 'paoay' },
+  { phrase: 'sinking bell tower', slugPart: 'sinking-bell' },
+  { phrase: 'blue lagoon', slugPart: 'maira-ira' },
+  { phrase: 'saud beach', slugPart: 'saud' },
+  { phrase: 'bangui windmills', slugPart: 'bangui-windmills' },
+  { phrase: 'kapurpurawan', slugPart: 'kapurpurawan' },
+  { phrase: 'cape bojeador', slugPart: 'bojeador' },
+  { phrase: 'patapat viaduct', slugPart: 'patapat' },
+  { phrase: 'kabigan falls', slugPart: 'kabigan' },
+  { phrase: 'paoay sand dunes', slugPart: 'paoay-sand-dunes' },
+  { phrase: 'la paz sand dunes', slugPart: 'la-paz-sand-dunes' },
+  { phrase: 'malacanang of the north', slugPart: 'malacanang' },
+  { phrase: 'batac empanada', slugPart: 'empanada' },
+  { phrase: 'la preciosa', slugPart: 'la-preciosa' },
+  { phrase: 'dawang', slugPart: 'dawang' },
+];
+
 function matchNamedDestinations(prompt, destinations = []) {
   const lower = prompt.toLowerCase();
   const matched = [];
+  const seen = new Set();
   for (const dest of destinations) {
+    const id = Number(dest.id);
+    if (seen.has(id)) continue;
     const fullName = String(dest.name || '').toLowerCase().trim();
-    const slugWords = String(dest.slug || '').replace(/-/g, ' ').toLowerCase().trim();
-    // Strip generic trailing words for natural shorthand matching (e.g. "kapurpurawan rock formation" -> "kapurpurawan")
+    const slug = String(dest.slug || '').toLowerCase().trim();
+    const slugWords = slug.replace(/-/g, ' ');
     const shortAlias = fullName
-      .replace(/\b(national\s+shrine\s*&?\s*park|national\s+shrine|rock\s+formation|parish\s+church|wind\s+farm|tourist\s+spot)\b/g, '')
+      .replace(
+        /\b(national\s+shrine\s*&?\s*park|national\s+shrine|rock\s+formation|parish\s+church|wind\s+farm|tourist\s+spot|restaurant|eatery|cafe|resort)\b/g,
+        '',
+      )
       .replace(/\s+/g, ' ')
       .trim();
 
+    const aliasHit = LANDMARK_SLUG_ALIASES.some(
+      (a) => lower.includes(a.phrase) && (slug.includes(a.slugPart) || fullName.includes(a.slugPart)),
+    );
+
     if (
+      aliasHit ||
       (fullName.length >= 5 && lower.includes(fullName)) ||
       (slugWords.length >= 6 && lower.includes(slugWords)) ||
-      (shortAlias.length >= 7 && !/^(laoag|batac|paoay|pagudpud|burgos|bangui|adams)\s*(city|beach|church)?$/.test(shortAlias) && lower.includes(shortAlias)) ||
+      (shortAlias.length >= 7 &&
+        !/^(laoag|batac|paoay|pagudpud|burgos|bangui|adams)\s*(city|beach|church)?$/.test(shortAlias) &&
+        lower.includes(shortAlias)) ||
       (fullName.includes('empanadaan') && lower.includes('batac empanada'))
     ) {
-      matched.push({ id: Number(dest.id), name: dest.name, slug: dest.slug });
+      seen.add(id);
+      matched.push({ id, name: dest.name, slug: dest.slug });
     }
   }
   return matched.slice(0, 6);
@@ -680,6 +715,9 @@ export async function parseNaturalLanguageIntent({ prompt, originLguCode, skipRe
         preferredScenery: mergeList(aiResult.preferredScenery, fallback.preferredScenery, validScenery),
         preferredLgus: mergeList(aiResult.preferredLgus, fallback.preferredLgus, validLgus),
         preferredClusters: mergeList(aiResult.preferredClusters, fallback.preferredClusters, validClusters),
+        excludedCategories: mergeList(aiResult.excludedCategories, fallback.excludedCategories ?? [], validCats),
+        avoidCrowds: Boolean(aiResult.avoidCrowds || fallback.avoidCrowds),
+        easyAccessOnly: Boolean(aiResult.easyAccessOnly || fallback.easyAccessOnly),
         budgetAmount:
           typeof aiResult.budgetAmount === 'number' && aiResult.budgetAmount > 0
             ? aiResult.budgetAmount

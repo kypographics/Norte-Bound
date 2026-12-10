@@ -24,6 +24,9 @@ class TripPreferenceInput {
     this.pacing = 'moderate',
     this.lockedDestinationIds = const [],
     this.excludedDestinationIds = const [],
+    this.excludedCategories = const [],
+    this.avoidCrowds = false,
+    this.easyAccessOnly = false,
   });
 
   final List<String> categories;
@@ -48,6 +51,9 @@ class TripPreferenceInput {
   final String pacing;
   final List<int> lockedDestinationIds;
   final List<int> excludedDestinationIds;
+  final List<String> excludedCategories;
+  final bool avoidCrowds;
+  final bool easyAccessOnly;
 
   factory TripPreferenceInput.fromJson(
     Map<String, dynamic> json, {
@@ -82,6 +88,9 @@ class TripPreferenceInput {
                 .where((id) => id > 0)
                 .toList(growable: false)
           : const [],
+      excludedCategories: jsonStringList(json['excludedCategories']),
+      avoidCrowds: json['avoidCrowds'] == true,
+      easyAccessOnly: json['easyAccessOnly'] == true,
     );
   }
 
@@ -115,6 +124,10 @@ class TripPreferenceInput {
       'limit': limit,
       'lockedDestinationIds': lockedDestinationIds,
       'excludedDestinationIds': excludedDestinationIds,
+      if (excludedCategories.isNotEmpty)
+        'excludedCategories': excludedCategories,
+      if (avoidCrowds) 'avoidCrowds': true,
+      if (easyAccessOnly) 'easyAccessOnly': true,
     };
   }
 
@@ -145,6 +158,9 @@ class TripPreferenceInput {
     String? pacing,
     List<int>? lockedDestinationIds,
     List<int>? excludedDestinationIds,
+    List<String>? excludedCategories,
+    bool? avoidCrowds,
+    bool? easyAccessOnly,
   }) {
     return TripPreferenceInput(
       categories: categories ?? this.categories,
@@ -176,6 +192,9 @@ class TripPreferenceInput {
       lockedDestinationIds: lockedDestinationIds ?? this.lockedDestinationIds,
       excludedDestinationIds:
           excludedDestinationIds ?? this.excludedDestinationIds,
+      excludedCategories: excludedCategories ?? this.excludedCategories,
+      avoidCrowds: avoidCrowds ?? this.avoidCrowds,
+      easyAccessOnly: easyAccessOnly ?? this.easyAccessOnly,
     );
   }
 }
